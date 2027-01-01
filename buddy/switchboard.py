@@ -1,12 +1,13 @@
 """The switchboard. Every AI call the buddy makes goes through ask().
 
 An agent says who it is and what it wants to know. The switchboard looks up its
-model in models.yaml, sends the question, checks the reply, and hands it back.
+model in models.yaml, takes any secrets out of the question, sends it, checks the
+reply, and hands it back.
 
     reply = ask("triage", "What broke? ...", reply_shape=SHAPE)
     reply.answer   # a dict that matches SHAPE, or plain text if no shape was given
 
-Not built yet: password removal, limits, the kill switch, and recording calls.
+Not built yet: limits, the kill switch, and recording calls.
 They all belong in ask(), so that no agent can skip them.
 """
 import json
@@ -17,7 +18,8 @@ from pathlib import Path
 import jsonschema
 import yaml
 
-from buddy.providers import PROVIDERS, RawAnswer, SwitchboardError
+from buddy.providers import PROVIDERS, Provider, RawAnswer, SwitchboardError
+from buddy.redact import redact
 
 SETTINGS_PATH = Path(__file__).with_name("models.yaml")
 ATTEMPTS = 2  # one try, then one retry if the reply can't be used
@@ -25,6 +27,10 @@ ATTEMPTS = 2  # one try, then one retry if the reply can't be used
 
 class SettingsError(SwitchboardError):
     """models.yaml is missing something, or the role doesn't exist."""
+
+
+class RedactionFailed(SwitchboardError):
+    """Secrets could not be taken out, so nothing was sent."""
 
 
 class BadReply(SwitchboardError):
@@ -50,7 +56,7 @@ def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | No
     """
     provider, usual_model = find_model(role)
     model = model or usual_model
-    messages = [{"role": "user", "content": prompt}]
+    messages = [{"role": "user", "content": without_secrets(prompt)}]
     started = time.monotonic()
     tokens_in = tokens_out = 0
 
@@ -74,7 +80,16 @@ def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | No
     raise BadReply(f"{model} gave no usable answer in {ATTEMPTS} attempts. {problem}")
 
 
-def find_model(role: str):
+def without_secrets(prompt: str) -> str:
+    """Redact the prompt, or stop. A prompt we couldn't check is never sent."""
+    try:
+        return redact(prompt)
+    except Exception as error:
+        # Only the kind of error is shown, because its message could contain the secret.
+        raise RedactionFailed(f"Couldn't check the prompt for secrets ({type(error).__name__}), so it wasn't sent.") from None
+
+
+def find_model(role: str) -> tuple[Provider, str]:
     """Look up a role in models.yaml. Returns its provider and model name."""
     settings = yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8"))
     roles = settings["roles"]

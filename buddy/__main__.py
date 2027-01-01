@@ -4,6 +4,7 @@ import sys
 
 from buddy import evals
 from buddy.providers import SwitchboardError
+from buddy.redact import redact
 from buddy.switchboard import ask
 
 
@@ -20,6 +21,8 @@ def main() -> int:
     commands.add_parser("compare", help="compare every model we have scored")
     why_command = commands.add_parser("why", help="ask the model why it chose its answer to one case")
     why_command.add_argument("case", help="the case to ask about, such as B01")
+    redact_command = commands.add_parser("redact", help="show what would be taken out of some text")
+    redact_command.add_argument("text")
     args = parser.parse_args()
 
     try:
@@ -28,6 +31,9 @@ def main() -> int:
             return 0
         if args.command == "compare":
             evals.compare()
+            return 0
+        if args.command == "redact":
+            print(redact(args.text))
             return 0
         if args.command == "why":
             evals.why(args.case)
