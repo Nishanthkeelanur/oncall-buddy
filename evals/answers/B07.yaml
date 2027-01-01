@@ -3,4 +3,4 @@ type: bad_data
 next_step: human
 must_mention:
   - ["0", zero, "no", empty, none, nothing]
-  - [prices, price, raw_prices, rows, data]
+  - [prices, price, api_prices, rows, data]

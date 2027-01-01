@@ -1,35 +1,21 @@
-source: handwritten, until the fuel API exists. The Postgres error is real
-job_id: load_fuel_prices
+source: recorded 1 Jan 2027 with fuel_api/drill.py, mode bad_data
+job_id: load_api_prices
 task_id: save_prices
 state: failed
 columns_now:
-  raw_prices: [station_id, fuel_type, price_pence, loaded_at]
+  api_prices: [station_id, fuel_type, price_pence, loaded_at]
 columns_before:
-  raw_prices: [station_id, fuel_type, price_pence, loaded_at]
+  api_prices: [station_id, fuel_type, price_pence, loaded_at]
 log: |
-  DAG bundles loaded: dags-folder, example_dags, apache-airflow-providers-common-sql-example-dags, apache-airflow-providers-standard-example-dags
-  Filling up the DagBag from /opt/airflow/dags/load_fuel_prices.py
-  Worker startup parse complete
-  Task instance is in running state
-   Previous state of the Task instance: TaskInstanceState.QUEUED
-  Current task name:save_prices
-  Dag name:load_fuel_prices
-  Running statement:
-              CREATE TABLE IF NOT EXISTS raw_prices (
-                  station_id  INTEGER       NOT NULL,
-                  fuel_type   TEXT          NOT NULL,
-                  price_pence NUMERIC(6, 1) NOT NULL,
-                  loaded_at   TIMESTAMPTZ   NOT NULL
-              )
-              , parameters: None
+  datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (3, 'B7', 141.8, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (4, 'E10', 137.1, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (4, 'B7', 138.9, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (5, 'E10', 133.0, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (5, 'B7', 137.1, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (6, 'E10', 137.2, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (6, 'B7', 146.5, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (7, 'E10', None, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (7, 'B7', 140.3, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (8, 'E10', 138.6, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (8, 'B7', 138.6, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (9, 'E10', 132.2, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (9, 'B7', 143.3, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (10, 'E10', 130.5, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (10, 'B7', 144.0, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (11, 'E10', 137.8, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (11, 'B7', 143.6, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (12, 'E10', 134.0, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (12, 'B7', 138.6, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (13, 'E10', 139.6, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (13, 'B7', 137.1, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (14, 'E10', 136.2, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (14, 'B7', 142.4, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (15, 'E10', 138.5, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (15, 'B7', 138.5, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (16, 'E10', 137.4, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (16, 'B7', 139.4, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (17, 'E10', 135.2, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (17, 'B7', 145.5, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (18, 'E10', 139.6, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (18, 'B7', 138.0, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (19, 'E10', 138.8, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (19, 'B7', 139.5, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (20, 'E10', 138.8, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc)), (20, 'B7', 138.2, datetime.datetime(2027, 1, 1, 11, 3, 4, 157882, tzinfo=datetime.timezone.utc))]
   Task failed with exception
-  NotNullViolation: null value in column "price_pence" of relation "raw_prices" violates not-null constraint
-  DETAIL:  Failing row contains (7, E10, null, 2026-12-31 18:00:01.091672+00).
+  NotNullViolation: null value in column "price_pence" of relation "api_prices" violates not-null constraint
+  DETAIL:  Failing row contains (7, E10, null, 2027-01-01 11:03:04.157882+00).
   Task instance in failure state
   Task start
   Task:<Task(_PythonDecoratedOperator): save_prices>
-  Failure caused by null value in column "price_pence" of relation "raw_prices" violates not-null constraint
-  DETAIL:  Failing row contains (7, E10, null, 2026-12-31 18:00:01.091672+00).
+  Failure caused by null value in column "price_pence" of relation "api_prices" violates not-null constraint
+  DETAIL:  Failing row contains (7, E10, null, 2027-01-01 11:03:04.157882+00).
 code: |
   from datetime import datetime, timezone
 
@@ -39,13 +25,13 @@ code: |
 
 
   @dag(
-      dag_id="load_fuel_prices",
-      schedule="@hourly",
+      dag_id="load_api_prices",
+      schedule=None,
       start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
-      catchup=False,  # don't run every missed hour since the start date
-      tags=["fuelco"],
+      catchup=False,
+      tags=["fuel-api"],
   )
-  def load_fuel_prices():
+  def load_api_prices():
       @task
       def fetch_prices() -> list[dict]:
           """Return one price per station per fuel type."""
@@ -60,11 +46,11 @@ code: |
 
       @task
       def save_prices(prices: list[dict]) -> None:
-          """Create the table if needed, then add this hour's prices."""
+          """Create the table if needed, then add these prices."""
           hook = PostgresHook(postgres_conn_id="fuelco")
           hook.run(
               """
-              CREATE TABLE IF NOT EXISTS raw_prices (
+              CREATE TABLE IF NOT EXISTS api_prices (
                   station_id  INTEGER       NOT NULL,
                   fuel_type   TEXT          NOT NULL,
                   price_pence NUMERIC(6, 1) NOT NULL,
@@ -74,19 +60,19 @@ code: |
           )
           loaded_at = datetime.now(timezone.utc)
           hook.insert_rows(
-              table="raw_prices",
+              table="api_prices",
               rows=[
                   (p["station_id"], p["fuel_type"], p["price_pence"], loaded_at)
                   for p in prices
               ],
               target_fields=["station_id", "fuel_type", "price_pence", "loaded_at"],
           )
-          print(f"Saved {len(prices)} prices to raw_prices")
+          print(f"Saved {len(prices)} prices to api_prices")
 
       save_prices(fetch_prices())
 
 
-  load_fuel_prices()
+  load_api_prices()
 code_before: |
   from datetime import datetime, timezone
 
@@ -96,13 +82,13 @@ code_before: |
 
 
   @dag(
-      dag_id="load_fuel_prices",
-      schedule="@hourly",
+      dag_id="load_api_prices",
+      schedule=None,
       start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
-      catchup=False,  # don't run every missed hour since the start date
-      tags=["fuelco"],
+      catchup=False,
+      tags=["fuel-api"],
   )
-  def load_fuel_prices():
+  def load_api_prices():
       @task
       def fetch_prices() -> list[dict]:
           """Return one price per station per fuel type."""
@@ -117,11 +103,11 @@ code_before: |
 
       @task
       def save_prices(prices: list[dict]) -> None:
-          """Create the table if needed, then add this hour's prices."""
+          """Create the table if needed, then add these prices."""
           hook = PostgresHook(postgres_conn_id="fuelco")
           hook.run(
               """
-              CREATE TABLE IF NOT EXISTS raw_prices (
+              CREATE TABLE IF NOT EXISTS api_prices (
                   station_id  INTEGER       NOT NULL,
                   fuel_type   TEXT          NOT NULL,
                   price_pence NUMERIC(6, 1) NOT NULL,
@@ -131,16 +117,16 @@ code_before: |
           )
           loaded_at = datetime.now(timezone.utc)
           hook.insert_rows(
-              table="raw_prices",
+              table="api_prices",
               rows=[
                   (p["station_id"], p["fuel_type"], p["price_pence"], loaded_at)
                   for p in prices
               ],
               target_fields=["station_id", "fuel_type", "price_pence", "loaded_at"],
           )
-          print(f"Saved {len(prices)} prices to raw_prices")
+          print(f"Saved {len(prices)} prices to api_prices")
 
       save_prices(fetch_prices())
 
 
-  load_fuel_prices()
+  load_api_prices()

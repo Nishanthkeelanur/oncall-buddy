@@ -1,30 +1,30 @@
-source: handwritten, until the fuel API exists
-job_id: load_fuel_prices
+source: recorded 1 Jan 2027 with fuel_api/drill.py, mode empty
+job_id: load_api_prices
 task_id: save_prices
 state: success
 columns_now:
-  raw_prices: [station_id, fuel_type, price_pence, loaded_at]
+  api_prices: [station_id, fuel_type, price_pence, loaded_at]
 columns_before:
-  raw_prices: [station_id, fuel_type, price_pence, loaded_at]
+  api_prices: [station_id, fuel_type, price_pence, loaded_at]
 log: |
   DAG bundles loaded: dags-folder, example_dags, apache-airflow-providers-common-sql-example-dags, apache-airflow-providers-standard-example-dags
-  Filling up the DagBag from /opt/airflow/dags/load_fuel_prices.py
+  Filling up the DagBag from /opt/airflow/dags/load_api_prices.py
   Worker startup parse complete
   Task instance is in running state
    Previous state of the Task instance: TaskInstanceState.QUEUED
   Current task name:save_prices
-  Dag name:load_fuel_prices
+  Dag name:load_api_prices
   Running statement:
-              CREATE TABLE IF NOT EXISTS raw_prices (
+              CREATE TABLE IF NOT EXISTS api_prices (
                   station_id  INTEGER       NOT NULL,
                   fuel_type   TEXT          NOT NULL,
                   price_pence NUMERIC(6, 1) NOT NULL,
                   loaded_at   TIMESTAMPTZ   NOT NULL
               )
               , parameters: None
-  Done loading. Loaded a total of 0 rows into raw_prices
+  Done loading. Loaded a total of 0 rows into api_prices
+  Saved 0 prices to api_prices
   Done. Returned value was: None
-  Saved 0 prices to raw_prices
   Task instance in success state
    Previous state of the Task instance: TaskInstanceState.RUNNING
   Task operator:<Task(_PythonDecoratedOperator): save_prices>
@@ -37,13 +37,13 @@ code: |
 
 
   @dag(
-      dag_id="load_fuel_prices",
-      schedule="@hourly",
+      dag_id="load_api_prices",
+      schedule=None,
       start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
-      catchup=False,  # don't run every missed hour since the start date
-      tags=["fuelco"],
+      catchup=False,
+      tags=["fuel-api"],
   )
-  def load_fuel_prices():
+  def load_api_prices():
       @task
       def fetch_prices() -> list[dict]:
           """Return one price per station per fuel type."""
@@ -58,11 +58,11 @@ code: |
 
       @task
       def save_prices(prices: list[dict]) -> None:
-          """Create the table if needed, then add this hour's prices."""
+          """Create the table if needed, then add these prices."""
           hook = PostgresHook(postgres_conn_id="fuelco")
           hook.run(
               """
-              CREATE TABLE IF NOT EXISTS raw_prices (
+              CREATE TABLE IF NOT EXISTS api_prices (
                   station_id  INTEGER       NOT NULL,
                   fuel_type   TEXT          NOT NULL,
                   price_pence NUMERIC(6, 1) NOT NULL,
@@ -72,19 +72,19 @@ code: |
           )
           loaded_at = datetime.now(timezone.utc)
           hook.insert_rows(
-              table="raw_prices",
+              table="api_prices",
               rows=[
                   (p["station_id"], p["fuel_type"], p["price_pence"], loaded_at)
                   for p in prices
               ],
               target_fields=["station_id", "fuel_type", "price_pence", "loaded_at"],
           )
-          print(f"Saved {len(prices)} prices to raw_prices")
+          print(f"Saved {len(prices)} prices to api_prices")
 
       save_prices(fetch_prices())
 
 
-  load_fuel_prices()
+  load_api_prices()
 code_before: |
   from datetime import datetime, timezone
 
@@ -94,13 +94,13 @@ code_before: |
 
 
   @dag(
-      dag_id="load_fuel_prices",
-      schedule="@hourly",
+      dag_id="load_api_prices",
+      schedule=None,
       start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
-      catchup=False,  # don't run every missed hour since the start date
-      tags=["fuelco"],
+      catchup=False,
+      tags=["fuel-api"],
   )
-  def load_fuel_prices():
+  def load_api_prices():
       @task
       def fetch_prices() -> list[dict]:
           """Return one price per station per fuel type."""
@@ -115,11 +115,11 @@ code_before: |
 
       @task
       def save_prices(prices: list[dict]) -> None:
-          """Create the table if needed, then add this hour's prices."""
+          """Create the table if needed, then add these prices."""
           hook = PostgresHook(postgres_conn_id="fuelco")
           hook.run(
               """
-              CREATE TABLE IF NOT EXISTS raw_prices (
+              CREATE TABLE IF NOT EXISTS api_prices (
                   station_id  INTEGER       NOT NULL,
                   fuel_type   TEXT          NOT NULL,
                   price_pence NUMERIC(6, 1) NOT NULL,
@@ -129,16 +129,16 @@ code_before: |
           )
           loaded_at = datetime.now(timezone.utc)
           hook.insert_rows(
-              table="raw_prices",
+              table="api_prices",
               rows=[
                   (p["station_id"], p["fuel_type"], p["price_pence"], loaded_at)
                   for p in prices
               ],
               target_fields=["station_id", "fuel_type", "price_pence", "loaded_at"],
           )
-          print(f"Saved {len(prices)} prices to raw_prices")
+          print(f"Saved {len(prices)} prices to api_prices")
 
       save_prices(fetch_prices())
 
 
-  load_fuel_prices()
+  load_api_prices()

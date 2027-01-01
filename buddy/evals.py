@@ -5,6 +5,7 @@ evals/answers/B01.yaml  the right answer, which is never sent to a model
 evals/results.csv       one row for every run, so scores can be compared over time
 """
 import csv
+import hashlib
 import json
 import re
 import subprocess
@@ -22,7 +23,7 @@ CHECKS = ["right_type", "right_cause", "right_next_step", "no_made_up_names"]
 COLUMNS = [
     "when", "commit", "prompt_version", "model", "case", "repeat", *CHECKS,
     "type", "next_step", "cause", "attempts", "tokens_in", "tokens_out", "seconds",
-    "type_from", "model_type", "model_right_type",
+    "type_from", "model_type", "model_right_type", "case_hash",
 ]
 
 
@@ -85,6 +86,7 @@ def run(repeats: int, only: str | None = None, model: str | None = None) -> list
                     "prompt_version": PROMPT_VERSION,
                     "case": case_id,
                     "repeat": repeat,
+                    "case_hash": case_hash(case, answers[case_id]),
                     **run_one(case, answers[case_id], model),
                 }
                 writer.writerow(row)
@@ -122,6 +124,11 @@ def why(case_id: str) -> None:
         "instructions or the evidence that led you to it.",
     )
     print(f"{case_id}: {diagnosis['cause']}\nType: {chosen} (should be {right_type})\n\n{question}\n{reply.answer}")
+
+
+def case_hash(case: dict, answer: dict) -> str:
+    """Changes whenever a case or its answer does, so old scores aren't mixed with new ones."""
+    return hashlib.sha256(json.dumps([case, answer], sort_keys=True).encode()).hexdigest()[:8]
 
 
 def run_one(case: dict, answer: dict, model: str | None) -> dict:
@@ -172,13 +179,18 @@ def print_totals(rows: list[dict]) -> None:
 
 
 def compare() -> None:
-    """One line per model, from every saved run of the current prompt.
+    """One line per model, from every saved run of the current prompt and cases.
 
     The type is the model's own, without the rules, so this compares models only.
     Scores are only comparable between models that have run the same number of cases.
     """
+    answers = load("answers")
+    current = {case_id: case_hash(case, answers[case_id]) for case_id, case in load("cases").items()}
     with (EVALS / "results.csv").open(newline="", encoding="utf-8") as file:
-        rows = [row for row in csv.DictReader(file) if row["prompt_version"] == PROMPT_VERSION]
+        rows = [
+            row for row in csv.DictReader(file)
+            if row["prompt_version"] == PROMPT_VERSION and row["case_hash"] == current.get(row["case"])
+        ]
     checks = {"Type": "model_right_type", "Cause": "right_cause", "Next step": "right_next_step", "Real names": "no_made_up_names"}
     print(f"Prompt version {PROMPT_VERSION}, without the rules\n")
     print(f"{'Model':<24}{'Cases':>6}{'Runs':>6}" + "".join(f"{name:>12}" for name in checks) + f"{'Seconds':>10}")

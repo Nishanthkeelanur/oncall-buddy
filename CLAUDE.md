@@ -37,7 +37,7 @@ This file was written at the end of a long planning chat. It holds everything ne
 - The switchboard (`buddy/`): `ask()` sends a question to the model set for that role in `buddy/models.yaml`, checks the reply, and retries once if it can't be used. Ollama only. It has 12 tests, and it got an answer from the real Qwen on 1 January 2027.
 - The project is on GitHub, on `master`. The basic version is tagged `v0.1`.
 
-- The test set (`evals/`): 11 cases, a scorer, and the `eval` command. B01 and H01 use real logs. The rest are handwritten for now. **First score, 1 January 2027, prompt version 1: `qwen2.5:7b` got 4 of the 5 cases right, the same on both repeats.** It missed B01: it said the old column doesn't exist, called it `bad_code`, and never mentioned the new name, although both lists of columns were in the prompt.
+- The test set (`evals/`): 11 cases, a scorer, and the `eval` command. B01, B04, B05, B07, B10, H01 and R01 use real logs. B08, B12, R02 and R03 are handwritten. Each saved score has a hash of its case, so `compare` leaves out scores from old versions of a case. **First score, 1 January 2027, prompt version 1: `qwen2.5:7b` got 4 of the 5 cases right, the same on both repeats.** It missed B01: it said the old column doesn't exist, called it `bad_code`, and never mentioned the new name, although both lists of columns were in the prompt.
   - Version 2: Python compares the columns and tells Qwen what was added and removed. Still 4 of 5. B01 now explains the rename correctly, but is still labelled `bad_code`.
   - Version 3: the prompt says to pick the type by what caused the problem, not by where the fix goes, and the `schema_change` and `bad_code` descriptions are clearer. It didn't help: B01 kept the wrong label and stopped naming the new column. **Dropped, and the prompt is back to version 2.**
   - Now: version 2 plus rules in `buddy/rules.py`. If the missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model's own type is used. **Scored 1 January 2027: 5 of 5 with the rules. Qwen's own types were right on 4 of 5.**
@@ -47,7 +47,7 @@ This file was written at the end of a long planning chat. It holds everything ne
   - The scorer only checks that the right names are mentioned. In versions 2 and 3 it passed B08 answers that had the typo backwards, so read the answers too.
 
 - The new agents use `qwen2.5:14b`, because it was the only model that didn't raise a false alarm in the evals. The old jobs still use the 7b.
-- The fuel API (`fuel_api/app.py`), a small service with a switch: working, wrong key, down, slow, empty, bad data. `dags/load_api_prices.py` loads from it into `api_prices`, and `fuel_api/drill.py` runs the job in every mode. Tested against a real Airflow 3.4.1 and Postgres, but not in Docker on his PC yet. It has no schedule and no `fuelco` tag, so the old harvester and summary ignore it.
+- The fuel API (`fuel_api/app.py`), a small service with a switch: working, wrong key, down, slow, empty, bad data. `dags/load_api_prices.py` loads from it into `api_prices`, and `fuel_api/drill.py` runs the job in every mode. All six drills passed on his PC on 1 January 2027. It has no schedule and no `fuelco` tag, so the old harvester and summary ignore it.
 
 **Agreed on 1 January 2027:** checkable facts go to Python, even when a model gets them right. Next of these: a row count check that flags far fewer rows than usual, not only zero (he said to build it later). Test a coding model, such as Qwen 2.5 Coder, against Claude when the fixer exists. He has a key for the real UK Fuel Finder API, which could feed real healthy runs later.
 
@@ -252,7 +252,7 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 |---|---|---|
 | 1 | **Done.** Project on GitHub, without `.env` or `airflow.cfg` | |
 | 2 | **Done.** The switchboard: `models.yaml` and `ask()`, with Ollama only | |
-| 3 | **In progress.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. The fuel API is built too. Still to do: run the drills on his PC, and replace the handwritten logs for B04, B05, B07 and B10 with real ones. Score the models again after that, because the cases will have changed | One command gives Qwen a score |
+| 3 | **In progress.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. The fuel API is built too, and B04, B05, B07, B10 and R01 now use real logs from its drills. Still to do: score the models on the new logs | One command gives Qwen a score |
 | 4 | Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10) | Those three tests pass |
 | 5 | Install Langfuse and record every call | A test run can be followed step by step |
 | 6 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |

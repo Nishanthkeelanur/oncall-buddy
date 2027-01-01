@@ -109,6 +109,16 @@ def test_compare_shows_each_model_that_was_run(monkeypatch, results, capsys):
     assert "0%" in lines["large"]
 
 
+def test_compare_ignores_scores_from_an_old_version_of_a_case(monkeypatch, results, capsys):
+    diagnosis = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong."}
+    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    evals.run(repeats=1, only="H01")
+    monkeypatch.setitem(CASES, "H01", {**CASES["H01"], "log": "a new log"})
+    capsys.readouterr()
+    evals.compare()
+    assert "qwen" not in capsys.readouterr().out
+
+
 def test_a_rule_replaces_the_type_but_keeps_what_the_model_said(monkeypatch, results):
     diagnosis = {"type": "bad_code", "next_step": "fix", "cause": "The code is wrong."}
     monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
