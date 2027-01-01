@@ -171,22 +171,40 @@ def find_problem(name: str, evidence: str, code: str, tables: list[str]) -> str 
     return None
 
 
-def ask_again(arrow: dict, code: str, tables: list[str], incident: str) -> None:
+# The harvester's ladder, in order. Python reads the code first and settles what it can;
+# these two only ever see what it could not.
+RETRY_ROLE = "lineage"              # Qwen again, told what was wrong the first time
+LAST_RESORT_ROLE = "lineage_last_resort"   # Claude, once Qwen has failed twice
+
+# What is added to the arrow's problem when a rung fails, so the snapshot says how far it got.
+FAILED = {
+    RETRY_ROLE: "the second quote was no better",
+    LAST_RESORT_ROLE: "Claude did no better",
+}
+
+
+def ask_again(arrow: dict, code: str, tables: list[str], incident: str, role: str = RETRY_ROLE) -> bool:
     """One more go at a bad quote, telling the model what was wrong with the last one.
-    Changes the arrow in place if the new quote passes. Python has already had its say:
-    this only runs where Python could not settle the link itself."""
+    Changes the arrow in place if the new quote passes, and returns whether it did.
+
+    Python has already had its say: this only runs where Python could not settle the link
+    itself. role picks the rung, so the same asking serves both Qwen's retry and Claude.
+    A paid rung costs money per arrow, so only call it once Qwen's free retry has failed."""
     reads = arrow["arrow_type"] == "read by"
     action, name = ("reads", arrow["from_node"]) if reads else ("writes", arrow["to_node"])
     prompt = RETRY_PROMPT.format(
         action=action, name=name, evidence=arrow["evidence"], problem=arrow["problem"]
     )
-    answer = ask("lineage", prompt + code, RETRY_SHAPE, incident=incident).answer
+    answer = ask(role, prompt + code, RETRY_SHAPE, incident=incident).answer
     evidence = answer["evidence"]
     problem = find_problem(name, evidence, code, tables)
     if problem is None:
-        arrow.update(evidence=evidence, trusted=True, problem=None)
-    else:
-        arrow["problem"] = f"{arrow['problem']}, and the second quote was no better"
+        # source records which rung settled it, so a snapshot shows what the answer cost.
+        arrow.update(evidence=evidence, trusted=True, problem=None,
+                     source="claude" if role == LAST_RESORT_ROLE else "llm")
+        return True
+    arrow["problem"] = f"{arrow['problem']}, and {FAILED[role]}"
+    return False
 
 
 def check_answers(job_id: str, code: str, tables: list[str], first: dict, second: dict) -> list[dict]:

@@ -11,6 +11,11 @@ providers:
     # Newer models can think before they answer. It is slower, so it is off for now.
     # Needs Ollama 0.31.2 or later, or those models can ignore the reply shape.
     think: false
+  claude:
+    # The key is ANTHROPIC_API_KEY in .env, which is not in git. There is no url here:
+    # it is always Anthropic's own, and a paid call should not be redirected by settings.
+    timeout_seconds: 120
+    max_reply_tokens: 2000
 
 # US dollars per million tokens, from Anthropic's pricing page on 31 December 2026.
 # A paid model that isn't listed here can't be used, because its cost can't be limited.
@@ -35,8 +40,14 @@ roles:
   investigator:
     provider: ollama
     model: qwen2.5:14b
-    # escalate_to: claude-sonnet-5-6   (not built yet)
+    escalate_to: claude-sonnet-5-6   # when Qwen can't settle it
   scribe:
     provider: ollama
     model: qwen2.5:14b
-  # fixer: needs Claude, which isn't connected yet
+  fixer:           # writes the fix, so it gets the strongest model
+    provider: claude
+    model: claude-sonnet-5-6
+  # The harvester's last rung: Python reads the code, Qwen retries a bad quote, then this.
+  lineage_last_resort:
+    provider: claude
+    model: claude-haiku-5-5

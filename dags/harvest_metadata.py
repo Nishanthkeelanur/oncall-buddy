@@ -24,6 +24,7 @@ from airflow.sdk import Connection, dag, task
 from airflow.sdk.exceptions import AirflowSkipException
 
 from buddy.arrows import (
+    LAST_RESORT_ROLE,
     RETRYABLE,
     ask_again,
     check_answers,
@@ -167,12 +168,23 @@ def harvest_metadata():
                 raise AirflowSkipException(f"No snapshot tonight. {error}") from error
             found = check_answers(job["job_id"], code, catalog["tables"], first, second)
             for arrow in found:
-                if arrow["problem"] in RETRYABLE:
-                    try:
-                        ask_again(arrow, code, catalog["tables"], incident)
-                    except (NotAllowed, BadReply) as error:
-                        # A failed retry only leaves the arrow flagged, which it already was.
-                        arrow["problem"] = f"{arrow['problem']}, and the retry failed: {error}"
+                if arrow["problem"] not in RETRYABLE:
+                    continue
+                # The ladder's last two rungs. Qwen first, because it is free; Claude only
+                # once Qwen has had its second go and still got the quote wrong. A rung that
+                # errors leaves the arrow flagged, which it already was, so the night's
+                # snapshot is still saved.
+                try:
+                    settled = ask_again(arrow, code, catalog["tables"], incident)
+                except (NotAllowed, BadReply) as error:
+                    arrow["problem"] = f"{arrow['problem']}, and the retry failed: {error}"
+                    settled = False
+                if settled:
+                    continue
+                try:
+                    ask_again(arrow, code, catalog["tables"], incident, role=LAST_RESORT_ROLE)
+                except (NotAllowed, BadReply) as error:
+                    arrow["problem"] = f"{arrow['problem']}, and Claude failed: {error}"
             for a in found:
                 verdict = "OK     " if a["trusted"] else "FLAGGED"
                 note = f"  ({a['problem']})" if a["problem"] else ""

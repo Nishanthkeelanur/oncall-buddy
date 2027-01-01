@@ -11,6 +11,7 @@ import yaml
 
 from buddy import arrows, switchboard
 from buddy.arrows import (
+    LAST_RESORT_ROLE,
     RETRYABLE,
     ask_again,
     check_answers,
@@ -218,7 +219,11 @@ def qwen(monkeypatch, tmp_path):
     settings.write_text(yaml.safe_dump({
         "providers": {"ollama": {"max_reply_tokens": 100}},
         "prices": {},
-        "roles": {"lineage": {"provider": "ollama", "model": "qwen2.5:14b"}},
+        "roles": {
+            "lineage": {"provider": "ollama", "model": "qwen2.5:14b"},
+            # Stood in for by the same free fake, so no real money is involved here.
+            LAST_RESORT_ROLE: {"provider": "ollama", "model": "stand-in-for-claude"},
+        },
     }))
     monkeypatch.setattr(switchboard, "SETTINGS_PATH", settings)
     monkeypatch.setitem(switchboard.PROVIDERS, "ollama", fake)
@@ -260,3 +265,48 @@ def test_a_second_bad_quote_leaves_the_arrow_flagged(qwen):
     ask_again(arrow, JOB, TABLES, incident="i")
     assert arrow["trusted"] is False
     assert arrow["problem"].endswith("the second quote was no better")
+
+
+# --- the last rung ---------------------------------------------------------------------
+
+def a_failed_arrow() -> dict:
+    return {"arrow_type": "writes", "from_node": "a_job", "to_node": "cheapest_by_region.csv",
+            "evidence": "the wrong line", "trusted": False, "source": "llm",
+            "problem": "evidence is not in the code"}
+
+
+def test_a_rung_says_whether_it_settled_the_arrow(qwen):
+    """The DAG needs this to know whether to pay for the next rung."""
+    qwen.reply = '{"evidence": "not in the code either"}'
+    assert ask_again(a_failed_arrow(), JOB, TABLES, incident="i") is False
+    qwen.reply = json.dumps({"evidence": 'with REPORT_PATH.open("w", newline="") as f:'})
+    assert ask_again(a_failed_arrow(), JOB, TABLES, incident="i") is True
+
+
+def test_the_last_rung_is_asked_of_claude_and_recorded_as_claude(qwen):
+    qwen.reply = json.dumps({"evidence": 'with REPORT_PATH.open("w", newline="") as f:'})
+    arrow = a_failed_arrow()
+    assert ask_again(arrow, JOB, TABLES, incident="i", role=LAST_RESORT_ROLE) is True
+    assert arrow["trusted"] is True
+    assert arrow["source"] == "claude", "the snapshot should show which rung settled it"
+
+
+def test_qwens_retry_is_not_recorded_as_claude(qwen):
+    qwen.reply = json.dumps({"evidence": 'with REPORT_PATH.open("w", newline="") as f:'})
+    arrow = a_failed_arrow()
+    ask_again(arrow, JOB, TABLES, incident="i")
+    assert arrow["source"] == "llm"
+
+
+def test_a_failed_last_rung_says_it_was_claude_that_failed(qwen):
+    qwen.reply = '{"evidence": "still not in the code"}'
+    arrow = a_failed_arrow()
+    ask_again(arrow, JOB, TABLES, incident="i", role=LAST_RESORT_ROLE)
+    assert arrow["problem"].endswith("Claude did no better")
+    assert arrow["trusted"] is False
+
+
+def test_the_invented_tables_never_reach_the_paid_rung():
+    """Tonight's two flagged arrows are both "no such table or view", which is not retryable,
+    so as things stand the ladder stops before it ever spends anything."""
+    assert "no such table or view" not in RETRYABLE

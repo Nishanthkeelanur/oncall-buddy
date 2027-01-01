@@ -99,8 +99,10 @@ def test_unknown_role_is_a_clear_error():
 
 def test_provider_that_is_not_connected_is_a_clear_error(monkeypatch, tmp_path):
     settings = tmp_path / "models.yaml"
-    settings.write_text("roles: {fixer: {provider: claude, model: some-model}}", encoding="utf-8")
+    # Not claude: that is connected now. Any name with no class in PROVIDERS will do.
+    settings.write_text("roles: {fixer: {provider: gemini, model: some-model}}", encoding="utf-8")
     monkeypatch.setattr(switchboard, "SETTINGS_PATH", settings)
+    assert "gemini" not in providers.PROVIDERS
     with pytest.raises(SettingsError, match="isn't connected yet"):
         ask("fixer", "Hi")
 
