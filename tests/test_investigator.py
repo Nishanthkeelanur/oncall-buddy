@@ -70,8 +70,9 @@ def reader():
     return lambda sql, params: [["avg_price"]]
 
 
-def step(thinking="looking", tool="", target="", finding=""):
-    return {"thinking": thinking, "tool": tool, "target": target, "finding": finding}
+def step(thinking="looking", tool="", target="", finding="", next_step="fix"):
+    return {"thinking": thinking, "tool": tool, "target": target, "finding": finding,
+            "next_step": next_step}
 
 
 def dig(model, reader, **kwargs):
@@ -257,3 +258,16 @@ def test_the_tool_limit_comes_from_safety_yaml(model, reader, tmp_path, monkeypa
 def test_the_shipped_limit_is_what_the_notes_say():
     from buddy.investigator import tool_call_limit
     assert tool_call_limit() == 6
+
+
+def test_the_investigator_also_says_what_should_happen_next(model, reader):
+    """So its answer can be scored against the single prompt's, which gives one too."""
+    model.replies = [step(finding="the column was renamed", next_step="fix")]
+    result = dig(model, reader)
+    assert result["next_step"] == "fix"
+
+
+def test_an_investigation_that_never_concludes_does_not_invent_a_next_step(model, reader):
+    model.replies = [step(tool="get_columns", target="daily_averages") for _ in range(8)]
+    result = dig(model, reader, max_tool_calls=2)
+    assert result["finding"] == "" and result["next_step"] == "nothing"

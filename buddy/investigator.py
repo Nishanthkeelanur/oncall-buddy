@@ -7,6 +7,7 @@ back in. After a few turns, or when it says it has enough, it gives its finding.
 It cannot write SQL, change anything or reach the internet. Everything it asks for,
 refusals included, is written to the audit log.
 """
+from buddy.diagnose import NEXT_STEPS, describe
 from buddy.safety import NotAllowed, new_incident, read_settings
 from buddy.skills import load_skill
 from buddy.switchboard import BadReply, Reply, ask
@@ -41,6 +42,8 @@ Reply with:
 - "target": the table or job to use it on, or "".
 - "finding": your conclusion, naming the exact table, column or line of code. Leave it
   empty until you are finished.
+- "next_step": what should happen now, once you are finished. One of these
+{next_steps}
 
 <evidence>
 Job: {job_id}
@@ -63,8 +66,9 @@ REPLY_SHAPE = {
         "tool": {"type": "string"},
         "target": {"type": "string"},
         "finding": {"type": "string"},
+        "next_step": {"type": "string", "enum": list(NEXT_STEPS)},
     },
-    "required": ["thinking", "tool", "target", "finding"],
+    "required": ["thinking", "tool", "target", "finding", "next_step"],
     "additionalProperties": False,
 }
 
@@ -84,7 +88,7 @@ def investigate(
     skill = load_skill(problem_type)
     found: list[dict] = []
     steps: list[dict] = []
-    finding, stopped = "", None
+    finding, next_step, stopped = "", "nothing", None
 
     for turn in range(max_tool_calls + 1):
         prompt = build_prompt(case, problem_type, skill, found, tables=tables, jobs=jobs)
@@ -100,7 +104,11 @@ def investigate(
 
         if not answer["tool"] or turn == max_tool_calls:
             finding = answer["finding"]
-            if not finding and turn == max_tool_calls:
+            if finding:
+                next_step = answer["next_step"]
+            else:
+                # It was still asking for tools, so its next_step is a box it had to fill,
+                # not a decision. Reporting it would claim a conclusion it never reached.
                 stopped = f"used all {max_tool_calls} checks without reaching a conclusion"
             break
 
@@ -116,6 +124,7 @@ def investigate(
         "type": problem_type,
         "skill_used": skill is not None,
         "finding": finding,
+        "next_step": next_step,
         "checks": found,
         "steps": steps,
         "stopped": stopped,
@@ -126,6 +135,7 @@ def build_prompt(case: dict, problem_type: str, skill: str | None, found: list[d
                  *, tables: list[str], jobs: list[str]) -> str:
     return PROMPT.format(
         tools=describe_tools(),
+        next_steps=describe(NEXT_STEPS),
         tables=", ".join(tables) or "none",
         jobs=", ".join(jobs) or "none",
         skill=f"What usually works for this kind of problem:\n{skill}" if skill else

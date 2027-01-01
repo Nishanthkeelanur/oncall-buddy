@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -16,14 +17,17 @@ from statistics import median
 import yaml
 
 from buddy.diagnose import NEXT_STEPS, PROMPT_VERSION, TYPES, build_prompt, diagnose
+from buddy.team import diagnose_as_team
 from buddy.safety import new_incident
 from buddy.switchboard import BadReply, ask
 from buddy.trace import labels
 
 EVALS = Path(__file__).parent.parent / "evals"
 CHECKS = ["right_type", "right_cause", "right_next_step", "no_made_up_names"]
+# "single" is one prompt that does everything; "team" is triage then the investigator.
+APPROACHES = ("single", "team")
 COLUMNS = [
-    "when", "commit", "prompt_version", "model", "case", "repeat", *CHECKS,
+    "when", "commit", "prompt_version", "approach", "model", "case", "repeat", *CHECKS,
     "type", "next_step", "cause", "attempts", "tokens_in", "tokens_out", "seconds",
     "type_from", "model_type", "model_right_type", "case_hash", "cost",
 ]
@@ -62,8 +66,11 @@ def score(diagnosis: dict, answer: dict, evidence: str) -> dict[str, bool]:
     }
 
 
-def run(repeats: int, only: str | None = None, model: str | None = None) -> list[dict]:
+def run(repeats: int, only: str | None = None, model: str | None = None,
+        approach: str = "single") -> list[dict]:
     """Run the cases, print each result, and add a row for each to results.csv."""
+    if approach not in APPROACHES:
+        raise SystemExit(f"Approach must be one of: {', '.join(APPROACHES)}.")
     cases, answers = load("cases"), load("answers")
     if only:
         cases = {only: pick(cases, only)}
@@ -86,13 +93,14 @@ def run(repeats: int, only: str | None = None, model: str | None = None) -> list
                 with labels(
                     test_run=test_run, case=case_id, repeat=str(repeat), commit=commit, prompt_version=PROMPT_VERSION
                 ):
-                    result = run_one(case, answers[case_id], model)
+                    result = run_one(case, answers[case_id], model, approach)
                 row = {
                     "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "commit": commit,
                     "prompt_version": PROMPT_VERSION,
                     "case": case_id,
                     "repeat": repeat,
+                    "approach": approach,
                     "case_hash": case_hash(case, answers[case_id]),
                     **result,
                 }
@@ -140,7 +148,9 @@ def case_hash(case: dict, answer: dict) -> str:
     return hashlib.sha256(json.dumps([case, answer], sort_keys=True).encode()).hexdigest()[:8]
 
 
-def run_one(case: dict, answer: dict, model: str | None) -> dict:
+def run_one(case: dict, answer: dict, model: str | None, approach: str = "single") -> dict:
+    if approach == "team":
+        return run_one_as_team(case, answer, model)
     try:
         reply = diagnose(case, model)
     except BadReply as error:
@@ -156,6 +166,31 @@ def run_one(case: dict, answer: dict, model: str | None) -> dict:
         "tokens_out": reply.tokens_out,
         "seconds": round(reply.seconds, 1),
         "cost": reply.cost,
+    }
+
+
+def run_one_as_team(case: dict, answer: dict, model: str | None) -> dict:
+    """The same case, answered by triage and the investigator instead of one prompt.
+
+    Scored by exactly the same checks, so the two approaches can be compared. The
+    investigator makes several calls, so seconds and tokens are the whole team's.
+    """
+    started = time.monotonic()
+    try:
+        said = diagnose_as_team(case)
+    except BadReply as error:
+        return {**dict.fromkeys([*CHECKS, "model_right_type"], False),
+                "cause": f"NO USABLE ANSWER: {error}", "model": model}
+    return {
+        **score(said, answer, build_prompt(case)),
+        **{key: said[key] for key in ("cause", "type", "next_step", "type_from", "model_type")},
+        "model_right_type": said["model_type"] == answer["type"],
+        "model": said["model"],
+        "attempts": said["attempts"],
+        "tokens_in": said["tokens_in"],
+        "tokens_out": 0,  # counted per call by the switchboard, not added up here
+        "seconds": round(time.monotonic() - started, 1),
+        "cost": 0.0,  # the team is local, so the ledger is where any paid call shows up
     }
 
 

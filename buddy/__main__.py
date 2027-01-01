@@ -18,6 +18,10 @@ def main() -> int:
     eval_command.add_argument("--repeats", type=int, default=2, help="times to run each case (default: 2)")
     eval_command.add_argument("--case", help="run one case only, such as B01")
     eval_command.add_argument("--model", help="try another model, such as qwen2.5:14b")
+    eval_command.add_argument(
+        "--approach", default="single", choices=evals.APPROACHES,
+        help='"single" is one prompt that does everything, "team" is triage then the investigator',
+    )
     commands.add_parser("compare", help="compare every model we have scored")
     why_command = commands.add_parser("why", help="ask the model why it chose its answer to one case")
     why_command.add_argument("case", help="the case to ask about, such as B01")
@@ -30,7 +34,7 @@ def main() -> int:
 
     try:
         if args.command == "eval":
-            evals.run(args.repeats, args.case, args.model)
+            evals.run(args.repeats, args.case, args.model, args.approach)
             return 0
         if args.command == "compare":
             evals.compare()
