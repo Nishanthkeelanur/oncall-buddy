@@ -271,3 +271,22 @@ def test_an_investigation_that_never_concludes_does_not_invent_a_next_step(model
     model.replies = [step(tool="get_columns", target="daily_averages") for _ in range(8)]
     result = dig(model, reader, max_tool_calls=2)
     assert result["finding"] == "" and result["next_step"] == "nothing"
+
+
+def test_the_last_turn_asks_for_a_conclusion_outright(model, reader):
+    """Qwen kept asking for tools until it ran out and never answered, so on the last turn
+    it is told there is nothing left to check and to conclude now."""
+    model.replies = [step(tool="get_columns", target="daily_averages"),
+                     step(tool="recent_runs", target="build_daily_averages"),
+                     step(finding="the column was renamed")]
+    result = dig(model, reader, max_tool_calls=2)
+    assert "no checks left" in model.prompts[-1]
+    assert "no checks left" not in model.prompts[0]
+    assert result["finding"] == "the column was renamed"
+
+
+def test_it_is_told_not_to_repeat_a_check(model, reader):
+    """It ran recent_runs on the same job four times in one investigation."""
+    model.replies = [step(finding="done")]
+    dig(model, reader)
+    assert "Do not run a check you have already run" in model.prompts[0]
