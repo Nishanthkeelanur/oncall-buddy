@@ -1,0 +1,6 @@
+# The fuel API was down. It should work again once the API is back.
+type: outage
+next_step: retry_later
+must_mention:
+  - [API, fuel-api]
+  - [unavailable, down, outage, not available, "503"]

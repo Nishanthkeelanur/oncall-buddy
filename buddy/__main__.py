@@ -2,6 +2,7 @@
 import argparse
 import sys
 
+from buddy import evals
 from buddy.providers import SwitchboardError
 from buddy.switchboard import ask
 
@@ -12,9 +13,15 @@ def main() -> int:
     ask_command = commands.add_parser("ask", help="ask a question through the switchboard")
     ask_command.add_argument("question")
     ask_command.add_argument("--role", default="triage", help="whose model to use (default: triage)")
+    eval_command = commands.add_parser("eval", help="score the model on problems we know the answers to")
+    eval_command.add_argument("--repeats", type=int, default=2, help="times to run each case (default: 2)")
+    eval_command.add_argument("--case", help="run one case only, such as B01")
     args = parser.parse_args()
 
     try:
+        if args.command == "eval":
+            evals.run(args.repeats, args.case)
+            return 0
         reply = ask(args.role, args.question)
     except SwitchboardError as error:
         print(f"No answer: {error}", file=sys.stderr)

@@ -1,0 +1,4 @@
+# Someone typed fuel_typ instead of fuel_type in the GROUP BY. The tables didn't change.
+type: bad_code
+next_step: fix
+must_mention: [fuel_typ, fuel_type]

@@ -9,6 +9,9 @@ providers:
     context_tokens: 8192
 
 roles:
+  diagnosis:   # one prompt that does everything, for the agents to beat
+    provider: ollama
+    model: qwen2.5:7b
   triage:
     provider: ollama
     model: qwen2.5:7b

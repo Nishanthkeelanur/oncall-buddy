@@ -1,0 +1,6 @@
+# The fuel API rejected the key. Nothing is wrong with the code.
+type: credentials
+next_step: human
+must_mention:
+  - [API, fuel-api]
+  - [key, token, credential, credentials, login, authentication, authorization, unauthorized, "401"]

@@ -1,0 +1,4 @@
+# daily_averages.avg_price_pence was renamed to avg_price, and the job still uses the old name.
+type: schema_change
+next_step: fix
+must_mention: [daily_averages, avg_price_pence, avg_price]

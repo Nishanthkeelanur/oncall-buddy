@@ -16,7 +16,7 @@ This file was written at the end of a long planning chat. It holds everything ne
 2. Check the real state before trusting this file: look at `dags/`, `logs/reports/morning_summary.md` and the latest job runs.
 3. Tell Nishanth in two or three lines where things are and what's next, then start on the next step in the build order.
 
-**Built or planned?** Only four fuel company jobs, the harvester, the morning summary and the switchboard exist. Agents, skills, evals, Langfuse, the safety features and the pull request checker are all plans. Don't describe them as working.
+**Built or planned?** Only four fuel company jobs, the harvester, the morning summary, the switchboard and the first five evals exist. Agents, skills, Langfuse, the safety features and the pull request checker are all plans. Don't describe them as working.
 
 ## Working with Nishanth
 
@@ -37,6 +37,8 @@ This file was written at the end of a long planning chat. It holds everything ne
 - The switchboard (`buddy/`): `ask()` sends a question to the model set for that role in `buddy/models.yaml`, checks the reply, and retries once if it can't be used. Ollama only. It has 12 tests, and it got an answer from the real Qwen on 1 January 2027.
 - The project is on GitHub, on `master`. The basic version is tagged `v0.1`.
 
+- The test set (`evals/`): five cases (B01, B04, B05, B08, H01), a scorer, and the `eval` command. B01 and H01 use real logs. B04, B05 and B08 are handwritten for now. **First score, 1 January 2027, prompt version 1: `qwen2.5:7b` got 4 of the 5 cases right, the same on both repeats.** It missed B01: it said the old column doesn't exist, called it `bad_code`, and never mentioned the new name, although both lists of columns were in the prompt.
+
 **Agreed on 31 December 2026:** build the new version in new files, and leave the old jobs in `dags/` alone for now. The "In progress" items below are parked until he says otherwise.
 
 **In progress (parked)**
@@ -44,7 +46,7 @@ This file was written at the end of a long planning chat. It holds everything ne
 - **`build_daily_averages` is broken on purpose** for that test: `daily_averages.avg_price_pence` was renamed to `avg_price`. See "Break and fix" below.
 
 **Not started**
-- Everything under "What we're building next", apart from the switchboard.
+- Everything under "What we're building next", apart from the switchboard and the first five evals.
 
 **Waiting on a decision**
 - Whether to remove the quote check from `harvest_metadata.py` (see "Known problems"). It has been recommended several times and he hasn't said yes, so ask once when that parked item comes up.
@@ -238,7 +240,7 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 |---|---|---|
 | 1 | **Done.** Project on GitHub, without `.env` or `airflow.cfg` | |
 | 2 | **Done.** The switchboard: `models.yaml` and `ask()`, with Ollama only | |
-| 3 | **Next.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command. Add the fake fuel API for B04 and B05 | One command gives Qwen a score |
+| 3 | **In progress.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. Still to do: build the fake fuel API and replace the handwritten B04 and B05 logs with real ones | One command gives Qwen a score |
 | 4 | Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10) | Those three tests pass |
 | 5 | Install Langfuse and record every call | A test run can be followed step by step |
 | 6 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
@@ -355,20 +357,18 @@ Don't rely on the model saying how confident it is. Small models are often sure 
 
 Every model gets the same case in the same format, so the comparison is fair.
 
-1. **Record it.** Break the job once for real, then save what the buddy would have seen as `evals/cases/B01.json`: the log, the current columns, yesterday's columns and the job's code.
-2. **Keep the answer separate**, in `evals/answers/B01.json`. It is never sent to a model.
+1. **Record it.** Break the job once for real, then save what the buddy would have seen as `evals/cases/B01.yaml`: the log, the current columns, yesterday's columns, and the job's code now and yesterday.
+2. **Keep the answer separate**, in `evals/answers/B01.yaml`. It is never sent to a model.
 3. **Send it.** The same prompt and the same reply format go to each model.
 4. **Score it with code**, then save the result.
 
-```json
-{
-  "id": "B01",
-  "type": "schema_change",
-  "must_mention": ["daily_averages", "avg_price_pence", "avg_price"],
-  "must_affect": ["daily_averages", "cheapest_by_region", "export_price_report", "cheapest_by_region.csv"],
-  "should_end_in": "fix"
-}
+```yaml
+type: schema_change
+next_step: fix
+must_mention: [daily_averages, avg_price_pence, avg_price]
 ```
+
+A list inside `must_mention` means any one of those words will do. What's affected isn't scored here, because that comes from the arrows and not from a model. It gets checked in the live tests.
 
 Triage labels: `outage`, `credentials`, `schema_change`, `bad_code`, `bad_data`, `environment`, `healthy`, `unknown`.
 
@@ -380,8 +380,8 @@ Don't tell a model it's being tested, which problem it is, or what other models 
 |---|---|---|
 | Right type | Label matches exactly | 90% |
 | Right cause | Mentions everything in `must_mention` | 80% |
-| Right things affected | Matches `must_affect` | 100%, because this is code, not AI |
-| Right next step | Matches `should_end_in` | 90% |
+| Right things affected | Checked in the live tests | 100%, because this is code, not AI |
+| Right next step | `next_step` matches: fix, human, retry_later or nothing | 90% |
 | Made-up names | Any table or column that doesn't exist | 0 |
 | False alarms | A problem reported on a healthy case | 0 |
 | Fix works | The replay passes and the numbers match | 70% of fixes tried |
@@ -392,7 +392,7 @@ The aims are first guesses. Set real ones after the first full run.
 
 Nishanth also reads one in five answers by hand, because an answer can mention the right words and still be wrong. Don't use an AI to mark another AI until its marks have been compared with his.
 
-Save every run to a table: date, git commit, prompt version, model, problem, repeat, scores, tokens, cost and seconds. Langfuse shows the detail behind each run, and this table keeps the scores. That gives a chart of the score improving over time, which is good to show in an interview.
+Every run is saved as a row in `evals/results.csv`: date, git commit, prompt version, model, problem, repeat, scores, tokens, cost and seconds. Langfuse shows the detail behind each run, and this table keeps the scores. That gives a chart of the score improving over time, which is good to show in an interview.
 
 ### Switching between local and Claude
 
@@ -641,6 +641,8 @@ The new code. Run from the project folder, not from inside `buddy`, or Python sa
 ```powershell
 uv run pytest
 uv run python -m buddy ask "In one sentence, what does an Airflow DAG do?"
+uv run python -m buddy eval              # all cases, twice each
+uv run python -m buddy eval --case B01   # one case
 ```
 
 The old jobs:
