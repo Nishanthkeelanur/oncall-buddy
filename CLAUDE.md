@@ -17,7 +17,7 @@ This file holds everything needed to carry on. It was last handed over on the ev
 3. Tell Nishanth in two or three lines where things are and what's next, then start.
 
 **Built or planned?** Everything under "Where things stand" exists. Claude is connected and proven by
-a real call, but it has never been scored against Qwen, so don't say how good it is at anything. Triage, the investigator, fixer, verifier, scribe, skills, incident memory, the audit log and the pull request checker are all plans. Don't describe them as working.
+a real call, but it has never been scored against Qwen, so don't say how good it is at anything. Triage, the investigator, the fixed tools, the audit log and three skills were built on 1 January and have tests, but **nothing runs them yet**: no DAG calls them and they have never been scored against the single prompt, which is what step 7 needs. The fixer, verifier, scribe, incident memory and the pull request checker are still plans. Don't describe any of them as working.
 
 ## Do this first
 
@@ -69,6 +69,21 @@ He cleared the two locked pytest folders from an elevated prompt that evening, s
 - **A pretend fuel price company:** four Airflow jobs loading into Postgres.
 - **The harvester and the morning summary,** described below. Both go through `ask()` with `qwen2.5:14b`, in the roles `lineage` and `summary`. With the kill switch on, the harvester skips and keeps the last snapshot, and the summary goes out without the AI lines.
 - **The arrow checks** (`buddy/arrows.py`): what the harvester does with the model's answers, kept out of the DAG so that pytest can import it without Airflow. `what_the_code_says` settles a job's reads and writes from the code alone; `find_problem` checks a quote only where Python cannot; `ask_again` gives a model one more go at a bad quote, and takes the role, so it serves both Qwen's free retry and Claude's paid last rung; `check_answers` puts one job's two reads together.
+- **Triage** (`buddy/triage.py`): reads only the end of the log and returns one of the eight types.
+  No tools, no code, no columns, because it is meant to be the cheap first step. A rule that is
+  certain overrules it, the same as `diagnose()`.
+- **The investigator** (`buddy/investigator.py`): takes turns, picking one tool at a time until it
+  has an answer or runs out of checks. It is given only the table and job names it may use, and
+  only the skill for its type. A refused tool is handed back as evidence, so one refusal does not
+  end the investigation.
+- **The fixed tools** (`buddy/tools.py`): `get_columns`, `count_rows`, `last_loaded`,
+  `compare_snapshots` and `recent_runs`. The SQL lives here and the model never sees it; it picks a
+  tool name and a target, and a target that is not in the list it was given is refused. Reading is
+  done by a function the caller passes in, so this file needs neither Airflow nor a database to be
+  tested. Every call and every refusal goes to the audit log (`logs/buddy_audit.db`), which is only
+  added to.
+- **Skills** (`buddy/skills.py`, `skills/*.md`): `schema_change`, `outage` and `bad_data`. The type
+  becomes a filename, so it is matched against `^[a-z_]+$` first: a model picks that type.
 - **The switchboard** (`buddy/switchboard.py`): every AI call goes through `ask()`. It looks up the role's model in `buddy/models.yaml`, checks the reply, and retries once. Ollama only so far. To add Claude, write a `ClaudeProvider` in `buddy/providers.py`. Pass a `seed` to get a second opinion.
 - **Redaction** (`buddy/redact.py`): takes passwords, keys, emails and phone numbers out of every prompt, and sends nothing if that breaks. It uses the values in `.env` plus patterns. It can't read the Airflow connections, and it skips secrets under 8 characters unless they are labelled, such as `password=`.
 - **Limits, modes and the kill switch** (`buddy/safety.py`, settings in `buddy/safety.yaml`): checked before every AI call, including retries. Every call needs an incident ID from `new_incident()`. Each call is booked at its highest possible cost first, then corrected. If anything can't be read, the answer is no. Actions such as opening a pull request must call `require()` first. Tried with the real Qwen.
@@ -76,7 +91,7 @@ He cleared the two locked pytest folders from an elevated prompt that evening, s
 - **Rules** (`buddy/rules.py`): if a missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model decides.
 - **The fuel API** (`fuel_api/app.py`): a small service with a switch for working, wrong key, down, slow, empty and bad data. `dags/load_api_prices.py` loads from it, and `fuel_api/drill.py` runs that job in every mode. It has no schedule and no `fuelco` tag, so the harvester and summary ignore it.
 - **The test set** (`evals/`): 11 cases, a scorer, and the `eval`, `compare` and `why` commands. B01, B04, B05, B07, B10, H01 and R01 use real logs. B08, B12, R02 and R03 are handwritten. The drills on 1 January also left a real timeout log for B06, which is held back.
-- **242 unit tests.** They use stand-ins, so they need no AI. 35 cover `buddy/arrows.py`, and 39 more
+- **281 unit tests.** They use stand-ins, so they need no AI. 35 cover `buddy/arrows.py`, and 39 more
   score the checks against real recorded answers (`tests/fixtures/lineage_answers.json`), so a change
   to them is measured in under a second instead of by a two-minute harvester run. 22 cover the Claude
   provider, mostly that the key stays out of bodies, errors and traces. None of them calls Anthropic.

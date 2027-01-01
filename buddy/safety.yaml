@@ -11,6 +11,9 @@ mode: "observe"
 # Costs are in US dollars. A day is a UTC day.
 limits:
   calls_per_incident: 30
+  # How many fixed tools one investigation may run. Separate from AI calls, because a
+  # tool call is free but each one is a read of the database.
+  tool_calls_per_incident: 6
   cost_per_incident: 0.50
   minutes_per_incident: 15
   cost_per_day: 2.00
