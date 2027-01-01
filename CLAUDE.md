@@ -331,7 +331,7 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 | 4 | **Done.** Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10). Still missing from the limits table: investigator tool calls and fix attempts, which come with those agents | Those three tests pass |
 | 5 | **Done.** Install Langfuse and record every call | A test run can be followed step by step |
 | 6 | **Part done, and not finished.** Claude is connected and a real call is proven: `ClaudeProvider`, a `claude` provider and the `fixer` and `lineage_last_resort` roles in `models.yaml`, with the key in `.env`. The scores are **not** done, so this step is not done. Two things are needed: `eval --model` only changes the model name, not the provider, so a Claude model name would be sent to Ollama and fail; and the run itself costs money. **He decided on 1 January not to spend on it yet.** Ask before running it | Qwen and Claude have scores side by side |
-| 7 | Triage and the investigator, with the fixed tools, the audit log and three starter skills (S01, S02, S05) | They score at least as well as the single prompt |
+| 7 | **Built and scored, and it did not pass.** Triage, the investigator, the fixed tools, the audit log and three skills all exist and are wired into the eval (`eval --approach team`). Scored on 1 January: **team 8 of 11, single prompt 10 of 11**, and the team takes 52s a case against 6s, because it makes up to eight calls instead of one. Two runs both gave 8 of 11 but **failed on different cases**, so one run of 11 cannot tell 8 from 10. Don't decide from one run | They score at least as well as the single prompt |
 | 8 | Freshness and row count checks, and the rest of the problems | All 15 problems run |
 | 9 | The verifier, then the fixer (S03, S08) | A tested fix is produced for B01 |
 | 10 | The GitHub App and protected `master`, then pull requests from the buddy | It opens a pull request, and can't merge it |
@@ -710,6 +710,15 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
   was made by this project's normal runs. He deleted both from an elevated prompt that evening and
   pytest remade them: 215 passed. If it ever comes back, `uv run pytest --basetemp=<writable folder>`
   is the way round it.
+- **The same model, at temperature 0, does not give the same answer twice.** B08 was scored three times
+  through the team. Twice it said the typo `fuel_typ` should be `fuel_type` and passed; once it named
+  only `fuel_typ` and failed, because the answer needs both words. Nothing had changed but the run. So a
+  single pass over 11 cases is not enough to tell one approach from another: use `--repeats`, and treat
+  a gap of one or two cases as noise.
+- **A skill's wording becomes the answer.** `skills/schema_change.md` ended with "let a person decide",
+  and the investigator duly answered `human` on B01 where the right next step was `fix`. Rewording that
+  one line took next steps from 10 of 11 to 11 of 11. Skills are instructions to a model, so read them
+  as a model would, not as advice to a colleague.
 - **Langfuse's Home page hides traces behind the environment picker.** On 1 January the calls were
   in ClickHouse but the page looked empty, because the buddy splits its calls between the `default`
   and `evals` environments and the picker was showing one of them. Set it to all environments.

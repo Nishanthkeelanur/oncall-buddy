@@ -15,9 +15,9 @@ used the old name now fails.
 3. `recent_runs` on the job that writes it, to see when it last succeeded.
 
 ## What usually fixes it
-The job's SQL is updated to the new name. If the rename was a mistake, the column is put
-back instead. Which of the two it is depends on who renamed it and why, so say what
-changed and let a person decide.
+The job's SQL is updated to the new name. If the rename itself was the mistake, the
+column is put back instead. Either way it is a change to code or to the table, so the
+next step is a fix. Say which of the two the evidence points to, and name the change.
 
 ## What not to do
 - Do not rename a column back without knowing why it changed.
