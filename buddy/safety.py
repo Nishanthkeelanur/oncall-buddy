@@ -5,6 +5,7 @@ world, such as opening a pull request, must call require() first.
 
 If a check can't be made, the answer is no.
 """
+import os
 import re
 import sqlite3
 import time
@@ -18,7 +19,9 @@ from buddy.providers import SwitchboardError
 
 SETTINGS_PATH = Path(__file__).with_name("safety.yaml")
 # Kept in a file, so restarting the buddy doesn't reset its limits. logs/ is never committed.
-LEDGER_PATH = Path(__file__).parent.parent / "logs" / "buddy_usage.db"
+# Airflow's containers keep their own (BUDDY_LEDGER), because Windows and Linux can't
+# safely share one. So each has its own daily limit.
+LEDGER_PATH = Path(os.environ.get("BUDDY_LEDGER") or Path(__file__).parent.parent / "logs" / "buddy_usage.db")
 
 MODES = ["off", "observe", "suggest", "propose"]  # each one allows everything before it
 LOWEST_MODE = {"ask_ai": "observe", "show_fix": "suggest", "open_pull_request": "propose"}

@@ -51,11 +51,17 @@ class Reply:
     cost: float = 0.0  # US dollars
 
 
-def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | None = None, *, incident: str) -> Reply:
+def ask(
+    role: str, prompt: str, reply_shape: dict | None = None, model: str | None = None,
+    *, incident: str, seed: int | None = None,
+) -> Reply:
     """Ask the model that plays this role. Raises SwitchboardError if it can't.
 
     incident says which problem the call is for, so that problem's limits apply. Get
     one from new_incident(), and use it for every call about the same problem.
+
+    To get a second opinion, ask twice with different seeds. Without them, asking again
+    gives the same answer, so two answers that agree would prove nothing.
 
     Agents should leave model out. It is there so the evals can compare models
     without editing models.yaml.
@@ -76,7 +82,7 @@ def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | No
             "messages": messages, "started_ns": time.time_ns(),
         }
         try:
-            raw = provider.chat(model, messages, reply_shape)
+            raw = provider.chat(model, messages, reply_shape, seed)
         except SwitchboardError as error:
             record(**call, problem=str(error))
             raise

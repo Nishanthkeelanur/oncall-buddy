@@ -1,5 +1,22 @@
 # Docker Compose adds this to docker-compose.yaml by itself, so that file stays as it was.
+
+# Lets Airflow's jobs use the buddy's switchboard. The code and settings are read-only, and
+# come straight from this folder, so "buddy mode off" stops the jobs' AI calls too.
+x-buddy: &buddy
+  environment:
+    PYTHONPATH: /opt/airflow
+    BUDDY_OLLAMA_URL: http://host.docker.internal:11434
+    BUDDY_LANGFUSE_URL: http://host.docker.internal:3000
+    BUDDY_LEDGER: /tmp/buddy_usage.db
+  volumes:
+    - ./buddy:/opt/airflow/buddy:ro
+    - ./langfuse/keys:/opt/airflow/langfuse/keys:ro
+
 services:
+  airflow-worker: *buddy
+  airflow-dag-processor: *buddy
+  airflow-scheduler: *buddy
+
   fuel-api:
     # Airflow's image already has FastAPI in it, so there is nothing else to download.
     image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.1}

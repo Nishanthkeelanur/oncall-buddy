@@ -36,14 +36,18 @@ class Provider(ABC):
         self.settings = settings
 
     @abstractmethod
-    def chat(self, model: str, messages: list[dict], reply_shape: dict | None) -> RawAnswer:
-        """Send messages to a model and return its answer."""
+    def chat(self, model: str, messages: list[dict], reply_shape: dict | None, seed: int | None = None) -> RawAnswer:
+        """Send messages to a model and return its answer.
+
+        Without a seed, the same question should get the same answer. Different seeds
+        let the answer vary a little, which is how to get a second opinion.
+        """
 
 
 class OllamaProvider(Provider):
     free = True
 
-    def chat(self, model: str, messages: list[dict], reply_shape: dict | None) -> RawAnswer:
+    def chat(self, model: str, messages: list[dict], reply_shape: dict | None, seed: int | None = None) -> RawAnswer:
         url = os.environ.get("BUDDY_OLLAMA_URL") or self.settings["url"]
         body = {
             "model": model,
@@ -56,6 +60,8 @@ class OllamaProvider(Provider):
                 "num_predict": self.settings["max_reply_tokens"],
             },
         }
+        if seed is not None:
+            body["options"] |= {"temperature": 0.2, "seed": seed}
         if reply_shape:
             body["format"] = reply_shape
 

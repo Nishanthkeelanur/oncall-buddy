@@ -20,6 +20,12 @@ prices:
   claude-opus-5-6: {in: 4.00, out: 20.00}
 
 roles:
+  lineage:     # harvest_metadata: which tables does each job read and write?
+    provider: ollama
+    model: qwen2.5:14b
+  summary:     # morning_summary: the likely cause and what to check first
+    provider: ollama
+    model: qwen2.5:14b
   diagnosis:   # one prompt that does everything, for the agents to beat
     provider: ollama
     model: qwen2.5:14b

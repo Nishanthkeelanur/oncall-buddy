@@ -44,7 +44,7 @@ def model(monkeypatch):
         class FakeProvider(Provider):
             free = True
 
-            def chat(self, model, messages, reply_shape):
+            def chat(self, model, messages, reply_shape, seed=None):
                 reply = waiting.pop(0)
                 if isinstance(reply, Exception):
                     raise reply

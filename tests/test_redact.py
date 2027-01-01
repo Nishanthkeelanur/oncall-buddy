@@ -94,7 +94,7 @@ def test_ask_never_sends_a_secret(monkeypatch):
     class FakeProvider(switchboard.Provider):
         free = True
 
-        def chat(self, model, messages, reply_shape):
+        def chat(self, model, messages, reply_shape, seed=None):
             sent.append(messages)
             return switchboard.RawAnswer("ok", 1, 1, False)
 
@@ -109,7 +109,7 @@ def test_nothing_is_sent_if_redaction_breaks(monkeypatch):
     class FakeProvider(switchboard.Provider):
         free = True
 
-        def chat(self, model, messages, reply_shape):
+        def chat(self, model, messages, reply_shape, seed=None):
             sent.append(messages)
 
     def broken(text):

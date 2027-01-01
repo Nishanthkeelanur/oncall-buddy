@@ -10,7 +10,7 @@ mode: "observe"
 
 # Costs are in US dollars. A day is a UTC day.
 limits:
-  calls_per_incident: 15
+  calls_per_incident: 30
   cost_per_incident: 0.50
   minutes_per_incident: 15
   cost_per_day: 2.00

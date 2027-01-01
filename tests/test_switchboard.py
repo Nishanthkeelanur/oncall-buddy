@@ -32,7 +32,7 @@ def fake_model(monkeypatch):
         class FakeProvider(Provider):
             free = True
 
-            def chat(self, model, messages, reply_shape):
+            def chat(self, model, messages, reply_shape, seed=None):
                 sent.append(messages)
                 reply = waiting.pop(0)
                 return reply if isinstance(reply, RawAnswer) else RawAnswer(reply, 10, 5, False)
@@ -75,6 +75,21 @@ def test_model_can_be_swapped_for_one_call(fake_model):
     usual = ask("triage", "Hi").model
     assert usual != "other"
     assert ask("triage", "Hi", model="other").model == "other"
+
+
+def test_a_seed_lets_the_answer_vary(monkeypatch):
+    sent = []
+
+    def post(url, json, timeout):
+        sent.append(json["options"])
+        raise requests.ConnectionError
+
+    monkeypatch.setattr(providers.requests, "post", post)
+    for seed in (None, 1, 2):
+        with pytest.raises(ModelUnavailable):
+            ask("triage", "Hi", seed=seed)
+    assert [options["temperature"] for options in sent] == [0, 0.2, 0.2]
+    assert [options.get("seed") for options in sent] == [None, 1, 2]
 
 
 def test_unknown_role_is_a_clear_error():

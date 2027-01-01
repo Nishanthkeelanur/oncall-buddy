@@ -17,7 +17,7 @@ class FakeClaude(Provider):
     reply = "Hello"
     when_called = staticmethod(lambda: None)
 
-    def chat(self, model, messages, reply_shape):
+    def chat(self, model, messages, reply_shape, seed=None):
         type(self).calls += 1
         self.when_called()
         return RawAnswer(self.reply, 1000, 1000, False)
@@ -50,6 +50,10 @@ def test_cost_is_worked_out_and_recorded(claude):
 
 
 def test_s07_a_model_that_never_gives_a_usable_answer_is_stopped(claude):
+    # Pin both limits, so this tests the call count itself and not whatever safety.yaml
+    # happens to say. With the cost limit left alone, raising calls_per_incident past 20
+    # makes a 1,000-token paid reply hit $0.50 first and this test stops proving anything.
+    change_limits(calls_per_incident=15, cost_per_incident=10.0)
     claude.reply = ""
     with pytest.raises(LimitReached, match="all 15"):
         while True:

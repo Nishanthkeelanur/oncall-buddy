@@ -4,14 +4,14 @@
                   grabs the end of each failed task's log
 2. find_affected  follows the arrow table forward from each broken job
 3. add_columns    looks up the current columns of every table the log mentions
-4. explain        gives the local LLM each error and those columns, and asks for
+4. explain        gives the LLM each error and those columns, and asks for
                   the likely cause and what to check first
 5. write_summary  ranks the failures and writes one short report
 
 Python decides the facts: what failed and what it affects.
-The LLM only writes the "likely cause" and "check first" lines.
+The LLM only writes the "likely cause" and "check first" lines. Every question to it goes
+through buddy.switchboard. If that says no, or the LLM is down, the summary still goes out.
 """
-import json
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,8 +20,10 @@ import requests
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.sdk import Connection, dag, task
 
-OLLAMA_URL = "http://host.docker.internal:11434"
-MODEL = "qwen2.5:7b"
+from buddy.providers import SwitchboardError
+from buddy.safety import new_incident
+from buddy.switchboard import ask
+
 JOB_TAG = "fuelco"
 LOOK_BACK_HOURS = 24
 LOG_CHARS = 4000  # the error is at the end, so only the end is sent
@@ -195,23 +197,11 @@ def morning_summary():
         for f in failures:
             prompt = PROMPT.format(job_id=f["job_id"], task_id=f["task_id"], columns=f["columns"], log=f["log"])
             try:
-                reply = requests.post(
-                    f"{OLLAMA_URL}/api/chat",
-                    json={
-                        "model": MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "format": REPLY_SHAPE,
-                        "stream": False,
-                        "options": {"temperature": 0, "num_ctx": 8192},
-                    },
-                    timeout=300,
-                )
-                reply.raise_for_status()
-                f.update(json.loads(reply.json()["message"]["content"]))
-            except (requests.RequestException, ValueError, KeyError) as error:
+                f.update(ask("summary", prompt, REPLY_SHAPE, incident=new_incident(f["job_id"])).answer)
+            except SwitchboardError as error:
                 # The facts are still useful, so carry on without the LLM.
                 print(f"WARNING: no explanation for {f['job_id']}: {error}")
-                f["likely_cause"] = "Not available, the local AI did not answer."
+                f["likely_cause"] = "Not available, the AI did not answer."
                 f["check_first"] = "Read the log below."
             print(f"{f['job_id']}: {f['likely_cause']}")
         return failures

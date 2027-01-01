@@ -8,69 +8,104 @@ The end goal is an open source project on GitHub, a YouTube video showing it wor
 
 Last updated: 1 January 2027. **Update "Where things stand" whenever something is finished.**
 
-## Start here (new chat)
+## Start here (new session)
 
-This file was written at the end of a long planning chat. It holds everything needed to carry on.
+This file holds everything needed to carry on. It was last handed over on the evening of 1 January 2027, when the work moved from a Claude chat to Claude Code.
 
-1. Read "Where things stand" and "Build order". The build order is the only list of steps to follow.
-2. Check the real state before trusting this file: look at `dags/`, `logs/reports/morning_summary.md` and the latest job runs.
-3. Tell Nishanth in two or three lines where things are and what's next, then start on the next step in the build order.
+1. Read "Do this first", "Where things stand" and "Build order". The build order is the only list of steps to follow.
+2. Check the real state before trusting this file: `git status`, `git log`, `docker compose ps`, and `logs/reports/morning_summary.md`.
+3. Tell Nishanth in two or three lines where things are and what's next, then start.
 
-**Built or planned?** Only four fuel company jobs, the harvester, the morning summary, the switchboard and the first five evals exist. Agents, skills, Langfuse, the safety features and the pull request checker are all plans. Don't describe them as working.
+**Built or planned?** Everything under "Where things stand" exists. Triage, the investigator, fixer, verifier, scribe, skills, incident memory, the audit log and the pull request checker are all plans. Don't describe them as working.
+
+## Do this first
+
+Steps 1 to 7 of the old list were done on the evening of 1 January 2027, in Claude Code. The
+switchboard move now runs on his PC. It is **still not committed**. What is left:
+
+1. Commit and push the switchboard move plus the evidence-check fix. He does this himself.
+2. Carry on with step 6 of the build order, connecting Claude. Ask if he has an API key and credit.
+3. Get `uv run pytest` working again: two folders need deleting. See "Known problems".
+
+**What the run showed, 1 January 2027, 21:03 to 21:40 UTC**
+
+- The containers took `buddy/` without trouble: no import errors, and `buddy.switchboard` imports
+  inside the scheduler from `/opt/airflow/buddy/`.
+- **The rename test passed.** The 14b noticed: "The column 'avg_price_pence' does not exist in the
+  daily_averages table, as the table definition in the log shows 'avg_price' instead". It named both
+  sides of the rename, not merely repeating the Postgres error.
+- `lineage` (8 calls, the 4 `fuelco` jobs read twice) and `summary` (1 call) reached Langfuse under
+  `default`, with the earlier evals under `evals`. Langfuse 4 keeps them in `events_core`, not the
+  old `traces` and `observations` tables, which stay empty, and `/api/public/traces` now 404s, so
+  read them from the dashboard or from ClickHouse.
+- The quote check still rejected correct arrows. Rather than remove it, Python now reads each job's
+  reads and writes straight out of the code, and the model's quote only decides the cases Python
+  cannot settle. Trusted arrows went from 3 of 10 to **8 of 10**, and the summary's affected list no
+  longer says "(unconfirmed)". The two left are Qwen's invented "Not specified" tables, which should
+  fail. See "Known problems".
+- `build_daily_averages` is fixed and green again.
+- The 141 tests pass, but only with `--basetemp` pointed somewhere writable.
 
 ## Working with Nishanth
 
 - Keep it practical and move forward. Short explanations, then the next step.
 - Explain new tools in plain words the first time. He is learning Airflow, testing and OOP through this project.
 - **Ask before changing anything he hasn't agreed to**, even a one-line change.
-- He runs commands in Windows PowerShell, from `D:\Python Projects\oncall-buddy`. Give blocks he can paste, and remind him to press Enter after the last line.
+- Before this he had to paste every command himself. In Claude Code, run them for him, and say what each one is for.
+- He commits and pushes to `master` himself so far. Ask before doing it for him.
 - Say plainly what has been tested and what hasn't.
-- He often talks by voice, so names can come through wrong. "Quen", "Gwen" or "Quinn" is Qwen, "tag" is often DAG, and "cloud MD" is this file.
+- He often talks by voice, so names can come through wrong. "Quen", "Gwen" or "Quinn" is Qwen, "tag" is often DAG, "cloud MD" is this file, and "LangGraph" or "LangChain" usually means Langfuse.
 
 ## Where things stand
 
 **Working**
-- A pretend fuel price company: four Airflow jobs loading into Postgres.
-- The harvester: builds a map of which job reads and writes which table.
-- The morning summary: finds failed jobs, lists what they affect, and gets the likely cause from a local AI. In its first real test, it correctly named a missing column.
+- **A pretend fuel price company:** four Airflow jobs loading into Postgres.
+- **The harvester and the morning summary,** described below. Both go through `ask()` with `qwen2.5:14b`, in the roles `lineage` and `summary`. With the kill switch on, the harvester skips and keeps the last snapshot, and the summary goes out without the AI lines.
+- **The switchboard** (`buddy/switchboard.py`): every AI call goes through `ask()`. It looks up the role's model in `buddy/models.yaml`, checks the reply, and retries once. Ollama only so far. To add Claude, write a `ClaudeProvider` in `buddy/providers.py`. Pass a `seed` to get a second opinion.
+- **Redaction** (`buddy/redact.py`): takes passwords, keys, emails and phone numbers out of every prompt, and sends nothing if that breaks. It uses the values in `.env` plus patterns. It can't read the Airflow connections, and it skips secrets under 8 characters unless they are labelled, such as `password=`.
+- **Limits, modes and the kill switch** (`buddy/safety.py`, settings in `buddy/safety.yaml`): checked before every AI call, including retries. Every call needs an incident ID from `new_incident()`. Each call is booked at its highest possible cost first, then corrected. If anything can't be read, the answer is no. Actions such as opening a pull request must call `require()` first. Tried with the real Qwen.
+- **Recording in Langfuse** (`buddy/trace.py`, Docker setup in `langfuse/`): every attempt is recorded, including failed ones. Calls for one incident share a trace. Evals are in the `evals` environment and everything else in `default`, so check that filter if the dashboard looks empty. It uses the OpenTelemetry endpoint directly, because the Langfuse package needs compiled files that Windows can block. If Langfuse is off, the buddy says so once and carries on.
+- **Rules** (`buddy/rules.py`): if a missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model decides.
+- **The fuel API** (`fuel_api/app.py`): a small service with a switch for working, wrong key, down, slow, empty and bad data. `dags/load_api_prices.py` loads from it, and `fuel_api/drill.py` runs that job in every mode. It has no schedule and no `fuelco` tag, so the harvester and summary ignore it.
+- **The test set** (`evals/`): 11 cases, a scorer, and the `eval`, `compare` and `why` commands. B01, B04, B05, B07, B10, H01 and R01 use real logs. B08, B12, R02 and R03 are handwritten. The drills on 1 January also left a real timeout log for B06, which is held back.
+- **141 unit tests.** They use stand-ins, so they need no AI.
 
-- The switchboard (`buddy/`): `ask()` sends a question to the model set for that role in `buddy/models.yaml`, checks the reply, and retries once if it can't be used. Ollama only. It has 12 tests, and it got an answer from the real Qwen on 1 January 2027.
-- The project is on GitHub, on `master`. The basic version is tagged `v0.1`.
+**What the evals have shown so far**
 
-- The test set (`evals/`): 11 cases, a scorer, and the `eval` command. B01, B04, B05, B07, B10, H01 and R01 use real logs. B08, B12, R02 and R03 are handwritten. Each saved score has a hash of its case, so `compare` leaves out scores from old versions of a case. **First score, 1 January 2027, prompt version 1: `qwen2.5:7b` got 4 of the 5 cases right, the same on both repeats.** It missed B01: it said the old column doesn't exist, called it `bad_code`, and never mentioned the new name, although both lists of columns were in the prompt.
-  - Version 2: Python compares the columns and tells Qwen what was added and removed. Still 4 of 5. B01 now explains the rename correctly, but is still labelled `bad_code`.
-  - Version 3: the prompt says to pick the type by what caused the problem, not by where the fix goes, and the `schema_change` and `bad_code` descriptions are clearer. It didn't help: B01 kept the wrong label and stopped naming the new column. **Dropped, and the prompt is back to version 2.**
-  - Now: version 2 plus rules in `buddy/rules.py`. If the missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model's own type is used. **Scored 1 January 2027: 5 of 5 with the rules. Qwen's own types were right on 4 of 5.**
-  - The rules were written after seeing B01 and B08, so passing those two proves little. The results keep the model's own type as well (`model_type`), so models can be compared fairly.
-  - `qwen2.5:14b` got 5 of 5 without the rules, and had the B08 typo the right way round. It takes about 6 seconds an answer, against 1.5 for the 7b.
-  - Harder cases were then added, because a perfect score can't separate models: B07, B10, B12, and three with harmless changes that could mislead it (R01, R02, R03). All handwritten. **Scored 1 January 2027, 11 cases, thinking off, without the rules: `qwen2.5:14b` 10 of 11, `qwen3.5:9b` 9 of 11, `qwen2.5:7b` 7 of 11.** Both repeats agreed on every pass and fail. All three missed B07's next step. The 7b and the 9b also called R03 (healthy) `bad_code`, which is a false alarm.
-  - The scorer only checks that the right names are mentioned. In versions 2 and 3 it passed B08 answers that had the typo backwards, so read the answers too.
+| Model, without the rules | Cases right | Typical time | Missed |
+|---|---|---|---|
+| `qwen2.5:14b` | 10 of 11 | 6 seconds | B07 |
+| `qwen3.5:9b` (thinking off) | 9 of 11 | 2.5 seconds | B07, R03 |
+| `qwen2.5:7b` | 7 of 11 | 1.5 seconds | B01, B07, B12, R03 |
 
-- The new agents use `qwen2.5:14b`, because it was the only model that didn't raise a false alarm in the evals. The old jobs still use the 7b.
-- Redaction (`buddy/redact.py`): `ask()` takes passwords, keys, emails and phone numbers out of every prompt, and sends nothing if that breaks. It uses the values in `.env` plus patterns. It can't read the Airflow connections, and it skips secrets under 8 characters unless they are labelled, such as `password=`. The old jobs don't use it yet.
-- Limits, modes and the kill switch (`buddy/safety.py`, settings in `buddy/safety.yaml`): checked before every AI call, including retries. Every call needs an incident ID from `new_incident()`. Each call is booked at its highest possible cost first, in `logs/buddy_usage.db`, then corrected. If anything can't be read, the answer is no. Actions such as opening a pull request must call `require()` first.
-- Recording in Langfuse (`buddy/trace.py`, and its Docker setup in `langfuse/`): `ask()` sends every attempt, including failed ones. Calls for one incident share a trace, and eval runs are grouped as a session with the case, commit and prompt version. If Langfuse is off, the buddy says so once and carries on. It uses the OpenTelemetry endpoint directly, because the Langfuse package needs compiled files that Windows can block. **Tested with a stand-in. Not tried with a real Langfuse yet.**
-- The fuel API (`fuel_api/app.py`), a small service with a switch: working, wrong key, down, slow, empty, bad data. `dags/load_api_prices.py` loads from it into `api_prices`, and `fuel_api/drill.py` runs the job in every mode. All six drills passed on his PC on 1 January 2027. It has no schedule and no `fuelco` tag, so the old harvester and summary ignore it.
+- That was with handwritten logs for B04, B05, B07, B10 and R01. On the real logs the 14b still gets 10 of 11. The other two haven't been rerun, and he doesn't want to: the 14b is the choice.
+- R03 is healthy, so the 9b and the 7b raised a false alarm. That is why the 14b won.
+- On B07 the 14b says "retry later" and the answer says "human". That is a judgement call.
+- Prompt version 2 is in use: Python works out which columns changed and tells the model. Version 3 reworded the type descriptions, which didn't help, and was dropped.
+- The rules were written after seeing B01 and B08, so passing those proves little. The results keep the model's own type too (`model_type`).
+- The scorer only checks that the right names are mentioned. It has passed answers with the typo backwards, so read the answers too.
+- Each score has a hash of its case, so `compare` leaves out scores from old versions of a case.
 
-**Agreed on 1 January 2027:** checkable facts go to Python, even when a model gets them right. Next of these: a row count check that flags far fewer rows than usual, not only zero (he said to build it later). Test a coding model, such as Qwen 2.5 Coder, against Claude when the fixer exists. He has a key for the real UK Fuel Finder API, which could feed real healthy runs later.
+**Agreed**
+- **Remind him to come back to this:** Python now reads the writes itself, but nothing proves Python
+  is right. It can miss a table named at runtime, or count one sitting in SQL that never runs, and it
+  will not know. Agreed on 1 January to accept that for now and find a better way later. Two ideas
+  worth trying then: a handful of jobs with the correct arrows written out by hand as tests, and
+  flagging any arrow where Python and Qwen disagree instead of letting Python win quietly.
+- Checkable facts go to Python, even when a model gets them right. Next of these: a row count check that flags far fewer rows than usual, not only zero. He said to build it later.
+- Test a coding model, such as Qwen 2.5 Coder, against Claude when the fixer exists.
+- He has a key for the real UK Fuel Finder API, which could feed real healthy runs later.
+- Don't edit eval cases to get a better score. Add new ones instead.
 
-**Agreed on 31 December 2026:** build the new version in new files, and leave the old jobs in `dags/` alone for now. The "In progress" items below are parked until he says otherwise.
-
-**In progress (parked)**
-- `morning_summary.py` now sends the tables' current columns to the AI along with the error. It has not been run on his PC yet. The question is whether Qwen notices that `avg_price_pence` was renamed to `avg_price`.
-- **`build_daily_averages` is broken on purpose** for that test: `daily_averages.avg_price_pence` was renamed to `avg_price`. See "Break and fix" below.
-
-**Not started**
-- Everything under "What we're building next", apart from the switchboard and the first five evals.
-
-**Waiting on a decision**
-- Whether to remove the quote check from `harvest_metadata.py` (see "Known problems"). It has been recommended several times and he hasn't said yes, so ask once when that parked item comes up.
+**Broken on purpose**
+- Nothing at the moment. `build_daily_averages` was broken from 31 December (`avg_price_pence` renamed to `avg_price`) and was fixed on the evening of 1 January, once the rename test had been read. To break it again, see "Break and fix".
 
 **Decided against, for now**
-- Limiting Airflow's port to this PC, and splitting this file up. Nishanth said to leave both for now. The port is in the parked list, and should be raised again before the project goes public or handles real data.
+- Limiting Airflow's port to this PC, and splitting this file up. Nishanth said to leave both for now. The port is in the parked list, and should be raised again before the project goes public or handles real data. The GitHub repo may already be public, so check.
 
 **Not known**
-- Whether he has bought Claude API credits yet. There is no API key in `.env`.
+- Nothing outstanding. He confirmed on 1 January that Claude API credit is already in place, so
+  step 6 is not blocked on buying any. Check the balance before relying on it.
 
 ## Setup
 
@@ -79,14 +114,16 @@ This file was written at the end of a long planning chat. It holds everything ne
 | PC | Windows 10, i9-14900K, 64 GB RAM, RTX 4060 (8 GB) |
 | Airflow | 3.4.1 in Docker Compose, CeleryExecutor, at http://localhost:8081 (8080 was taken). Default login `airflow` / `airflow` |
 | Postgres | 16, the one in Airflow's compose file. Our data is in the `fuelco` database |
-| Local AI | Ollama on Windows, not in Docker. Model `qwen2.5:7b`. Containers reach it at `http://host.docker.internal:11434` |
-| Airflow connections | `fuelco` (the database) and `airflow_api` (lets jobs ask Airflow about other jobs) |
+| Local AI | Ollama on Windows, not in Docker. Model `qwen2.5:14b`, which runs partly on the card and partly in RAM. Containers reach it at `http://host.docker.internal:11434` |
+| Airflow connections | `fuelco` (the database), `airflow_api` (lets jobs ask Airflow about other jobs) and `fuel_api` |
+| Fuel API | http://localhost:8001, from `docker-compose.override.yaml` |
+| Langfuse | 4.108.0 at http://localhost:3000, in its own six containers. The login is in `langfuse/.env` |
 
 - The Ollama tray app timed out, so start it with `ollama serve` in its own window and leave that open.
-- `.env` holds `AIRFLOW_UID` and `FERNET_KEY`. Never print it or commit it.
+- `.env`, `langfuse/.env` and `langfuse/keys/.env` hold passwords and keys. Never print them or commit them.
 - He has another Airflow container (Snowflake) and an Airflow fork in WSL. Both are separate from this project. Leave them alone.
 - The project is at `github.com/Nishanthkeelanur/oncall-buddy`. `.env`, `logs/` and `config/airflow.cfg` stay out of git, because they can hold passwords or keys.
-- The new code runs on the PC with `uv`, not in Docker. Windows Application Control blocks some compiled packages there, so `jsonschema` is kept below 4.18. Check any new package for this.
+- The buddy's commands run on the PC with `uv`. Airflow's worker, scheduler and DAG processor get `buddy/` read-only. Windows Application Control blocks some compiled packages there, so `jsonschema` is kept below 4.18. Check any new package for this.
 
 ## The jobs
 
@@ -109,9 +146,18 @@ The jobs run on clock times and don't wait for each other. If the price load die
 
 **Harvester (`harvest_metadata.py`)**
 1. Python asks Airflow for the jobs and Postgres for the tables, views and what feeds each view.
-2. Qwen reads each job's code twice and lists what it reads and writes.
-3. Python checks those answers. Any that fail are kept, but marked `trusted = false` with a reason.
-4. Everything is saved as "arrows" with today's date. Three days are kept, including each job's code.
+2. Qwen reads each job's code twice and lists what it reads and writes, each with a quoted line.
+3. Python checks those answers, in this order. Is the name a real table or view? If not, the arrow
+   is flagged and nothing more is tried. Can Python see the link in the code itself
+   (`what_the_code_says`)? If so the arrow is trusted and the quote is ignored, as is whether both
+   reads found it. Only where Python cannot tell does the quote decide, and both reads' quotes are
+   tried. If the quote still fails, **Qwen is asked once more with the mistake attached**
+   (`ask_again`) and the new quote is checked the same way.
+4. Anything still failing is kept, but marked `trusted = false` with a reason.
+5. Everything is saved as "arrows" with today's date. Three days are kept, including each job's code.
+
+Python first, then Qwen's quote, then one Qwen retry. Claude is meant to be the last step after
+that, but there is no `ClaudeProvider` yet: add it at step 6.
 
 Arrows point the way data flows: `raw_prices -> build_daily_averages -> daily_averages`. Following them forward from a broken job gives everything it affects.
 
@@ -121,7 +167,7 @@ Arrows point the way data flows: `raw_prices -> build_daily_averages -> daily_av
 3. Qwen writes only two lines: the likely cause and what to check first.
 4. Python ranks the failures: still broken first, then by how much they affect.
 
-If Ollama is down, the summary still goes out without those two lines.
+If Ollama is down or the kill switch is on, the summary still goes out without those two lines.
 
 ## The full picture: one night, start to finish
 
@@ -257,8 +303,8 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 | 2 | **Done.** The switchboard: `models.yaml` and `ask()`, with Ollama only | |
 | 3 | The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. The fuel API is built too, and B04, B05, B07, B10 and R01 now use real logs from its drills. **Done.** `qwen2.5:14b` got 10 of 11 on the real logs. B07 is the only miss | One command gives Qwen a score |
 | 4 | **Done.** Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10). Still missing from the limits table: investigator tool calls and fix attempts, which come with those agents | Those three tests pass |
-| 5 | **In progress.** Built, but not run on his PC yet. Install Langfuse and record every call | A test run can be followed step by step |
-| 6 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
+| 5 | **Done.** Install Langfuse and record every call | A test run can be followed step by step |
+| 6 | **Next.** Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
 | 7 | Triage and the investigator, with the fixed tools, the audit log and three starter skills (S01, S02, S05) | They score at least as well as the single prompt |
 | 8 | Freshness and row count checks, and the rest of the problems | All 15 problems run |
 | 9 | The verifier, then the fixer (S03, S08) | A tested fix is produced for B01 |
@@ -271,11 +317,9 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 
 | What to do | Needed before |
 |---|---|
-| Rerun `morning_summary` for the rename test, then fix the broken job ("Break and fix") | Live tests |
 | Ask about the quote check. Add table columns to the harvester's snapshot | Step 7, as the investigator compares columns with yesterday's |
 | Limit the Airflow port to this PC, change the default passwords, and give the buddy its own Postgres and Airflow logins (S06) | Step 7 for the read-only login. All of it before real data |
 | Unit tests for `follow_arrows` and `tables_in_log`, and GitHub Actions to run every test on each push | Step 10 |
-| Move the harvester and morning summary onto `ask()` | Step 6, so no AI call skips the limits |
 
 Steps 1 to 5 are free. Later ideas, such as Slack, tickets, other tools, a chat window and a public benchmark, come after step 13.
 
@@ -352,12 +396,12 @@ Test 3 is the main one. It replays saved failures, so it takes minutes and every
 
 | Role | Start with | Also compare | Why |
 |---|---|---|---|
-| Lineage (nightly) | `qwen2.5:7b` | `claude-haiku-5-5` | Lots of calls, simple reading |
-| Triage | `qwen2.5:7b` | `claude-haiku-5-5` | Picks one label from a short list |
-| Investigator | `qwen2.5:7b` | `claude-sonnet-5-6` | Moves to the bigger model when unsure |
+| Lineage (nightly) | `qwen2.5:14b` | `claude-haiku-5-5` | Lots of calls, simple reading |
+| Triage | `qwen2.5:14b` | `claude-haiku-5-5` | Picks one label from a short list |
+| Investigator | `qwen2.5:14b` | `claude-sonnet-5-6` | Moves to the bigger model when unsure |
 | Fixer | `claude-opus-5-6` | `claude-sonnet-5-6` | Writing correct code is the hardest part |
-| Scribe (incident notes) | `qwen2.5:7b` | `claude-haiku-5-5` | Two lines of plain writing |
-| Scribe (drafting skills) | `claude-sonnet-5-6` | `qwen2.5:7b` | Rare, and every later incident relies on it |
+| Scribe (incident notes) | `qwen2.5:14b` | `claude-haiku-5-5` | Two lines of plain writing |
+| Scribe (drafting skills) | `claude-sonnet-5-6` | `qwen2.5:14b` | Rare, and every later incident relies on it |
 | Verifier | No AI | | Pass or fail comes from running it |
 
 These are starting guesses. **The tests decide who gets each role.** The rule is to use the cheapest model that passes.
@@ -421,22 +465,15 @@ There are three ways, and they are built in this order.
 ```yaml
 # models.yaml
 roles:
-  triage:       {provider: ollama, model: qwen2.5:7b}
-  investigator: {provider: ollama, model: qwen2.5:7b, escalate_to: claude-sonnet-5-6}
+  triage:       {provider: ollama, model: qwen2.5:14b}
+  investigator: {provider: ollama, model: qwen2.5:14b, escalate_to: claude-sonnet-5-6}
   fixer:        {provider: claude, model: claude-opus-5-6}
-  scribe:       {provider: ollama, model: qwen2.5:7b}
+  scribe:       {provider: ollama, model: qwen2.5:14b}
 ```
 
-In Python, everything goes through one function, `ask(role, prompt, reply_shape)`, in `buddy/switchboard.py`. It reads the settings and calls Ollama. Claude isn't connected yet. The two old jobs still have the model name and address written into them, and will move onto `ask()` later.
+In Python, everything goes through one function, `ask(role, prompt, reply_shape, incident=...)`, in `buddy/switchboard.py`. It reads the settings and calls Ollama. Claude isn't connected yet.
 
-**2. A CLI.** That stands for command-line interface: a tool you type commands into, like `docker` or `git`. This is how the tests are run.
-
-```powershell
-python -m buddy eval --suite quick --model qwen2.5:7b
-python -m buddy eval --suite full --model claude-opus-5-6
-python -m buddy compare
-python -m buddy ask "what feeds daily_averages?" --model local
-```
+**2. A CLI.** That stands for command-line interface: a tool you type commands into, like `docker` or `git`. This is how the evals are run. It's built: see "Useful commands".
 
 **3. A chat window, later.** A small Streamlit page with the morning summary, a box for questions and a drop-down to pick the model. Good for demos, but not needed for testing.
 
@@ -557,7 +594,7 @@ Letting it write its own read-only SQL would be more powerful, but it could then
 
 | Control | Starting value |
 |---|---|
-| AI calls per incident | 15 |
+| AI calls per incident | 30 |
 | Investigator tool calls per incident | 8 |
 | Fix attempts per incident | 2 |
 | Cost per incident | $0.50 |
@@ -613,13 +650,15 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
 - The buddy uses the full admin login for both Postgres and Airflow.
 - The passwords are the defaults (`airflow` / `airflow`).
 - **Airflow's port is open to the home network, not just this PC.** The compose file says `"8081:8080"`. Changing it to `"127.0.0.1:8081:8080"` limits it to this PC. With the default password, anyone on the same network may be able to log in, and Airflow can run code.
-- The two old AI jobs (`harvest_metadata` and `morning_summary`) don't go through `ask()`, so they have no redaction, limits or kill switch. They only talk to Qwen on the same PC. Move them before the first Claude call.
+- The jobs in Airflow keep their own usage record (`/tmp/buddy_usage.db` in the worker), because Windows and Linux can't safely share the one on the PC. So each has its own $2 a day, `buddy usage` only shows the PC's calls, and the Airflow one starts again when its container is recreated. Move both to Postgres before an Airflow job uses a paid model.
 - There is no audit log yet.
 
 ## Known problems
 
-- **The quote check is too strict.** Qwen has to copy a line of code exactly, but it shortens it. In the latest run it found all 7 correct job arrows and the check rejected every one, so affected items show as "(unconfirmed)". The recommendation is to remove it, and keep the "is the table real?" and "did both reads agree?" checks.
-- **Qwen still invents a "Not applicable" table**, even though the prompt tells it not to. The "is the table real?" check catches it.
+- **The quote check was too strict. Python now does the checkable part instead.** Qwen has to copy a line of code exactly, but it reformats what it copies, so on 1 January only 1 of its 6 job arrows was trusted. Two things changed in `harvest_metadata.py`. First, `what_the_code_says` reads the job's own code and settles what it reads and writes without the model: `ast` pulls out every string, the fixed parts of f-strings included, and the table in `insert_rows(table=...)`, then the SQL is matched for `INSERT INTO`, `CREATE TABLE`, `CREATE VIEW`, `UPDATE ... SET`, `DELETE FROM`, `TRUNCATE`, `FROM` and `JOIN` (`DELETE FROM x` is removed before the read patterns run). Where Python can see the link itself, the quote does not matter and neither does whether both reads found it. Second, the quote check that remains is looser: it ignores all whitespace, unescapes `\"`, forgives a comma right before a closing bracket, and accepts a quote naming a constant that stands for the name, which is the only way `export_price_report -> cheapest_by_region.csv` can pass, since the filename lives only in `REPORT_PATH`. Together: **8 of 10 trusted**, measured by replaying 24 recorded `lineage` calls from three runs, not from one live run. The check was kept because it still catches the invented "Not specified" tables. **No test covers any of this**, because the file imports Airflow and pytest cannot load it on the PC.
+- **`uv run pytest` fails on his PC: all 141 error before any test runs.** `C:\Users\User\AppData\Local\Temp\pytest-of-User` (made 31 December 23:01) and `.pytest_cache` both refuse access to his own user, so the `tmp_path` fixture cannot start; even reading their permissions is refused. They were not made by this project's normal runs. Delete both from an elevated prompt and pytest will remake them. Until then `uv run pytest --basetemp=<a writable folder>` passes all 141.
+- **Qwen still invents a "Not applicable" table**, even though the prompt tells it not to. The "is the table real?" check catches it. On 1 January it produced two of these per run for `load_fuel_prices`, which is the whole of the remaining 2 of 10.
+- **Raising `calls_per_incident` changes which guard stops a runaway.** It is now 30, to leave room for the retry. At 30 a paid model that never answers is stopped by the $0.50 incident cost rather than by the call count, so `test_s07` now pins both limits itself instead of leaning on `safety.yaml`. A runaway is still stopped either way, but which guard catches it depends on the model's price: check that test before changing either limit again.
 - **A wrong direction can slip through** if Qwen names a real table but gets reads and writes the wrong way round both times.
 - **Rerunning `load_fuel_prices` adds duplicate rows.** Nothing stops the same hour being loaded twice.
 - **Qwen tends to repeat the error** instead of explaining it.

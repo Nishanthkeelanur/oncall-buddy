@@ -1,4 +1,5 @@
-"""Makes langfuse/.env, with a new password for everything. Run it once.
+"""Makes langfuse/.env, with a new password for everything, and langfuse/keys/.env, with
+only the two keys the buddy needs. Safe to run again: it never changes an existing login.
 
     uv run python langfuse/setup.py
 """
@@ -7,13 +8,26 @@ import sys
 from pathlib import Path
 
 ENV_FILE = Path(__file__).with_name(".env")
+KEYS_FILE = Path(__file__).parent / "keys" / ".env"
+KEY_NAMES = ("LANGFUSE_INIT_PROJECT_PUBLIC_KEY=", "LANGFUSE_INIT_PROJECT_SECRET_KEY=")
 
 
 def main() -> int:
     if ENV_FILE.exists():
-        print(f"{ENV_FILE} is already there, so nothing was changed.")
-        return 0
+        print(f"{ENV_FILE} is already there, so your login hasn't changed.")
+    else:
+        make_settings()
+        print(f"Made {ENV_FILE}. Your login is in its first few lines.")
 
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
+    keys = [line for line in lines if line.startswith(KEY_NAMES)]
+    KEYS_FILE.parent.mkdir(exist_ok=True)
+    KEYS_FILE.write_text("\n".join(keys) + "\n", encoding="utf-8")
+    print(f"Made {KEYS_FILE}, which the buddy uses to record.")
+    return 0
+
+
+def make_settings() -> None:
     def new() -> str:
         return secrets.token_hex(24)
 
@@ -47,8 +61,6 @@ def main() -> int:
     lines = ["# Never commit this file. The first two lines are your login for http://localhost:3000"]
     lines += [f"{name}={value}" for name, value in settings.items()]
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Made {ENV_FILE}. Your login is in its first few lines.")
-    return 0
 
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ import requests
 
 from buddy.redact import redact
 
-ENV_FILE = Path(__file__).parent.parent / "langfuse" / ".env"
+# Only the two keys that recording needs. Airflow can read this file, but not langfuse/.env.
+ENV_FILE = Path(__file__).parent.parent / "langfuse" / "keys" / ".env"
 URL = os.environ.get("BUDDY_LANGFUSE_URL", "http://127.0.0.1:3000")
 TIMEOUT = (2, 5)  # seconds to connect, then to answer
 
@@ -113,7 +114,7 @@ def read_keys() -> tuple[str, str] | None:
 def status() -> str:
     """One line for the usage command."""
     if not ENV_FILE.exists():
-        return "not set up"
+        return "not set up, run langfuse/setup.py"
     try:
         requests.get(f"{URL}/api/public/health", timeout=TIMEOUT).raise_for_status()
     except requests.RequestException:
