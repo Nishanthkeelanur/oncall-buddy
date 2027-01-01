@@ -26,9 +26,9 @@ switchboard move runs on his PC, and all of it is committed and pushed: `master`
 
 1. Carry on with step 6 of the build order, connecting Claude. Credit is in place, so it is not
    blocked; `ClaudeProvider` in `buddy/providers.py` is the missing rung of the harvester's ladder.
-2. Come back to proving Python's reading is right. See the first item under "Agreed".
-3. The Airflow port and the default logins are **backlog**: he decided on 1 January to do them at
-   the end, once the build order is finished. See the parked list.
+2. Two things are **backlog**, to do at the very end of the build order if there is time: proving
+   Python's reading is right, and the Airflow port and default logins. Both are in the parked list.
+   He asked on 1 January for them to wait until everything else is finished.
 
 He cleared the two locked pytest folders from an elevated prompt that evening, so plain
 `uv run pytest` works again: 215 passed.
@@ -99,8 +99,8 @@ He cleared the two locked pytest folders from an elevated prompt that evening, s
 **Agreed**
 - **Remind him to come back to this:** Python now reads the writes itself, but nothing proves Python
   is right. It can miss a table named at runtime, or count one sitting in SQL that never runs, and it
-  will not know. Agreed on 1 January to accept that for now and find a better way later. Two ideas
-  worth trying then: a handful of jobs with the correct arrows written out by hand as tests, and
+  will not know. Agreed on 1 January to accept that for now. Moved to the parked list the same
+  evening, to do at the very end of the build order. Two ideas worth trying then: a handful of jobs with the correct arrows written out by hand as tests, and
   flagging any arrow where Python and Qwen disagree instead of letting Python win quietly.
 - Checkable facts go to Python, even when a model gets them right. Next of these: a row count check that flags far fewer rows than usual, not only zero. He said to build it later.
 - Test a coding model, such as Qwen 2.5 Coder, against Claude when the fixer exists.
@@ -329,6 +329,7 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 |---|---|
 | Add table columns to the harvester's snapshot. (The quote check was settled on 1 January: kept, with Python doing the checkable part) | Step 7, as the investigator compares columns with yesterday's |
 | Limit the Airflow port to this PC, change the default passwords, and give the buddy its own Postgres and Airflow logins (S06) | **Backlog: he decided on 1 January to do all of it at the end, once the build order is finished.** The repo was confirmed public that day, and the apiserver still listens on `0.0.0.0:8081` with the `airflow` / `airflow` default that the public README documents. Still needed before real data |
+| Prove Python's reading of the writes is right. It can miss a table named at runtime, or count one sitting in SQL that never runs, and it will not know. Two ideas: a handful of jobs with the correct arrows written by hand as tests, and flagging any arrow where Python and Qwen disagree instead of letting Python win quietly | **Backlog: he decided on 1 January to do this at the very end, with the Airflow work, if there is time** |
 | Unit tests for `follow_arrows` and `tables_in_log`, and GitHub Actions to run every test on each push | Step 10 |
 
 Steps 1 to 5 are free. Later ideas, such as Slack, tickets, other tools, a chat window and a public benchmark, come after step 13.
