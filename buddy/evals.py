@@ -18,6 +18,7 @@ import yaml
 from buddy.diagnose import NEXT_STEPS, PROMPT_VERSION, TYPES, build_prompt, diagnose
 from buddy.safety import new_incident
 from buddy.switchboard import BadReply, ask
+from buddy.trace import labels
 
 EVALS = Path(__file__).parent.parent / "evals"
 CHECKS = ["right_type", "right_cause", "right_next_step", "no_made_up_names"]
@@ -75,12 +76,17 @@ def run(repeats: int, only: str | None = None, model: str | None = None) -> list
         raise SystemExit(f"Can't write to {results_path}. Close it if it's open in Excel.")
 
     rows, commit = [], current_commit()
+    test_run = f"eval {datetime.now():%Y-%m-%d %H:%M:%S}"
     with file:
         writer = csv.DictWriter(file, COLUMNS)
         if file.tell() == 0:
             writer.writeheader()
         for case_id, case in cases.items():
             for repeat in range(1, repeats + 1):
+                with labels(
+                    test_run=test_run, case=case_id, repeat=str(repeat), commit=commit, prompt_version=PROMPT_VERSION
+                ):
+                    result = run_one(case, answers[case_id], model)
                 row = {
                     "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "commit": commit,
@@ -88,7 +94,7 @@ def run(repeats: int, only: str | None = None, model: str | None = None) -> list
                     "case": case_id,
                     "repeat": repeat,
                     "case_hash": case_hash(case, answers[case_id]),
-                    **run_one(case, answers[case_id], model),
+                    **result,
                 }
                 writer.writerow(row)
                 file.flush()

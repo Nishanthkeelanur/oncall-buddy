@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from buddy import evals, safety
+from buddy import evals, safety, trace
 from buddy.providers import SwitchboardError
 from buddy.redact import redact
 from buddy.switchboard import ask
@@ -25,7 +25,7 @@ def main() -> int:
     redact_command.add_argument("text")
     mode_command = commands.add_parser("mode", help="show or change how much the buddy may do")
     mode_command.add_argument("mode", nargs="?", choices=safety.MODES, help='"off" is the kill switch')
-    commands.add_parser("usage", help="show today's AI calls and cost")
+    commands.add_parser("usage", help="show today's AI calls and cost, and if Langfuse is running")
     args = parser.parse_args()
 
     try:
@@ -51,6 +51,7 @@ def main() -> int:
             print(f"Mode: {settings['mode']}")
             print(f"Today: {used['calls']} AI calls for {used['incidents']} incidents")
             print(f"Cost: ${used['cost']:.4f} of ${settings['limits']['cost_per_day']:.2f}")
+            print(f"Langfuse: {trace.status()}")
             return 0
         reply = ask(args.role, args.question, incident=safety.new_incident("question"))
     except SwitchboardError as error:

@@ -1,0 +1,22 @@
+# Our changes to Langfuse's own docker-compose.yml, which is kept as they wrote it.
+# Docker Compose reads both files by itself.
+services:
+  # Only the dashboard can be reached, and only from this PC. The rest talk to each
+  # other inside Docker, so their ports can't clash with anything else here.
+  langfuse-web:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+  langfuse-worker:
+    ports: !reset []
+  clickhouse:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  postgres:
+    ports: !reset []
+
+  # Not needed: our own switchboard does this job.
+  langfuse-ai-gateway:
+    profiles: ["gateway"]

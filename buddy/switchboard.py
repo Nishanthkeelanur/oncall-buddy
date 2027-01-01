@@ -8,8 +8,7 @@ reply, and hands it back.
     reply.answer   # a dict that matches SHAPE, or plain text if no shape was given
 
 The mode and the limits in safety.yaml are checked before every call, including
-retries. Not built yet: recording calls in Langfuse. That belongs in ask() too, so
-that no agent can skip it.
+retries. Each one is recorded in Langfuse, including the ones that go wrong.
 """
 import json
 import time
@@ -22,6 +21,7 @@ import yaml
 from buddy.providers import PROVIDERS, Provider, RawAnswer, SwitchboardError
 from buddy.redact import redact
 from buddy.safety import reserve, settle
+from buddy.trace import record
 
 SETTINGS_PATH = Path(__file__).with_name("models.yaml")
 ATTEMPTS = 2  # one try, then one retry if the reply can't be used
@@ -71,15 +71,25 @@ def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | No
 
     for attempt in range(1, ATTEMPTS + 1):
         call_id = reserve(incident, role, model, highest_cost(messages, provider, price))
-        raw = provider.chat(model, messages, reply_shape)
+        call = {
+            "incident": incident, "role": role, "model": model, "attempt": attempt,
+            "messages": messages, "started_ns": time.time_ns(),
+        }
+        try:
+            raw = provider.chat(model, messages, reply_shape)
+        except SwitchboardError as error:
+            record(**call, problem=str(error))
+            raise
         cost = cost_of(raw.tokens_in, raw.tokens_out, price)
         settle(call_id, raw.tokens_in, raw.tokens_out, cost)
         total_cost += cost
         tokens_in += raw.tokens_in
         tokens_out += raw.tokens_out
+        call |= {"answer": raw.text, "tokens_in": raw.tokens_in, "tokens_out": raw.tokens_out, "cost": cost}
         try:
             answer = check_reply(raw, reply_shape)
         except BadReply as error:
+            record(**call, problem=str(error))
             problem = error
             # Asking the same thing again tends to get the same reply, so say what was wrong.
             messages = messages + [
@@ -87,6 +97,7 @@ def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | No
                 {"role": "user", "content": f"That reply can't be used. {error} Please answer again."},
             ]
             continue
+        record(**call)
         seconds = time.monotonic() - started
         return Reply(answer, role, model, seconds, tokens_in, tokens_out, attempt, total_cost)
 
