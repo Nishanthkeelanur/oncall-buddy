@@ -5,21 +5,24 @@ evals/answers/B01.yaml  the right answer, which is never sent to a model
 evals/results.csv       one row for every run, so scores can be compared over time
 """
 import csv
+import json
 import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 
 import yaml
 
 from buddy.diagnose import NEXT_STEPS, PROMPT_VERSION, TYPES, build_prompt, diagnose
-from buddy.switchboard import BadReply
+from buddy.switchboard import BadReply, ask
 
 EVALS = Path(__file__).parent.parent / "evals"
 CHECKS = ["right_type", "right_cause", "right_next_step", "no_made_up_names"]
 COLUMNS = [
     "when", "commit", "prompt_version", "model", "case", "repeat", *CHECKS,
     "type", "next_step", "cause", "attempts", "tokens_in", "tokens_out", "seconds",
+    "type_from", "model_type", "model_right_type",
 ]
 
 
@@ -41,24 +44,26 @@ def made_up_names(cause: str, evidence: str) -> list[str]:
 
 
 def score(diagnosis: dict, answer: dict, evidence: str) -> dict[str, bool]:
-    """Each item in must_mention is a word, or a list of words where any one will do."""
+    """Each item in must_mention is a word, or a list of words where any one will do.
+
+    next_step can also be a list, when more than one answer is reasonable.
+    """
     cause = diagnosis["cause"]
     groups = [[item] if isinstance(item, str) else item for item in answer["must_mention"]]
+    steps = [answer["next_step"]] if isinstance(answer["next_step"], str) else answer["next_step"]
     return {
         "right_type": diagnosis["type"] == answer["type"],
         "right_cause": all(any(mentions(cause, word) for word in group) for group in groups),
-        "right_next_step": diagnosis["next_step"] == answer["next_step"],
+        "right_next_step": diagnosis["next_step"] in steps,
         "no_made_up_names": not made_up_names(cause, evidence),
     }
 
 
-def run(repeats: int, only: str | None = None) -> list[dict]:
+def run(repeats: int, only: str | None = None, model: str | None = None) -> list[dict]:
     """Run the cases, print each result, and add a row for each to results.csv."""
     cases, answers = load("cases"), load("answers")
     if only:
-        if only not in cases:
-            raise SystemExit(f"No case called '{only}'. There are: {', '.join(cases)}.")
-        cases = {only: cases[only]}
+        cases = {only: pick(cases, only)}
 
     results_path = EVALS / "results.csv"
     try:
@@ -80,7 +85,7 @@ def run(repeats: int, only: str | None = None) -> list[dict]:
                     "prompt_version": PROMPT_VERSION,
                     "case": case_id,
                     "repeat": repeat,
-                    **run_one(case, answers[case_id]),
+                    **run_one(case, answers[case_id], model),
                 }
                 writer.writerow(row)
                 file.flush()
@@ -90,15 +95,45 @@ def run(repeats: int, only: str | None = None) -> list[dict]:
     return rows
 
 
-def run_one(case: dict, answer: dict) -> dict:
+def pick(cases: dict[str, dict], case_id: str) -> dict:
+    if case_id not in cases:
+        raise SystemExit(f"No case called '{case_id}'. There are: {', '.join(cases)}.")
+    return cases[case_id]
+
+
+def why(case_id: str) -> None:
+    """Diagnose one case, then ask the model why it chose that type. Not scored or saved.
+
+    Treat the explanation as a clue. A model makes up its reasons afterwards, so
+    they may not be what really led to its answer.
+    """
+    case = pick(load("cases"), case_id)
+    right_type = load("answers")[case_id]["type"]
+    diagnosis = diagnose(case).answer
+    chosen = diagnosis["model_type"]
+    said = {key: diagnosis[key] for key in ("cause", "next_step")} | {"type": chosen}
+    question = f'Why did you choose the type "{chosen}"?'
+    if chosen != right_type:
+        question = f'Why did you choose the type "{chosen}" and not "{right_type}"?'
+    reply = ask(
+        "diagnosis",
+        f"{build_prompt(case)}\nYou have already answered:\n{json.dumps(said)}\n\n"
+        f"{question} In two to four sentences of plain text, quote the words in the "
+        "instructions or the evidence that led you to it.",
+    )
+    print(f"{case_id}: {diagnosis['cause']}\nType: {chosen} (should be {right_type})\n\n{question}\n{reply.answer}")
+
+
+def run_one(case: dict, answer: dict, model: str | None) -> dict:
     try:
-        reply = diagnose(case)
+        reply = diagnose(case, model)
     except BadReply as error:
         # The model's fault, so it counts as wrong. If Ollama is down the run stops instead.
-        return {**dict.fromkeys(CHECKS, False), "cause": f"NO USABLE ANSWER: {error}"}
+        return {**dict.fromkeys([*CHECKS, "model_right_type"], False), "cause": f"NO USABLE ANSWER: {error}", "model": model}
     return {
         **score(reply.answer, answer, build_prompt(case)),
         **reply.answer,
+        "model_right_type": reply.answer["model_type"] == answer["type"],
         "model": reply.model,
         "attempts": reply.attempts,
         "tokens_in": reply.tokens_in,
@@ -114,6 +149,8 @@ def passed(row: dict) -> bool:
 def print_row(row: dict, answer: dict) -> None:
     print(f"\n{row['case']} run {row['repeat']}: {'PASS' if passed(row) else 'FAIL'}")
     print(f"  Said: {row['cause']}")
+    if row.get("type_from") == "rule":
+        print(f"  Type set by a rule: {row['type']} (the model said {row['model_type']})")
     if not row["right_type"]:
         print(f"  Wrong type: {row.get('type')}, should be {answer['type']}")
     if not row["right_cause"]:
@@ -129,7 +166,28 @@ def print_totals(rows: list[dict]) -> None:
     for check in CHECKS:
         right = sum(row[check] for row in rows)
         print(f"{check.replace('_', ' ').capitalize():<18} {right} of {len(rows)}")
+    alone = sum(row["model_right_type"] for row in rows)
     print(f"{'All four right':<18} {sum(passed(row) for row in rows)} of {len(rows)}")
+    print(f"\nWithout the rules, the model got the type right {alone} of {len(rows)} times.")
+
+
+def compare() -> None:
+    """One line per model, from every saved run of the current prompt.
+
+    The type is the model's own, without the rules, so this compares models only.
+    Scores are only comparable between models that have run the same number of cases.
+    """
+    with (EVALS / "results.csv").open(newline="", encoding="utf-8") as file:
+        rows = [row for row in csv.DictReader(file) if row["prompt_version"] == PROMPT_VERSION]
+    checks = {"Type": "model_right_type", "Cause": "right_cause", "Next step": "right_next_step", "Real names": "no_made_up_names"}
+    print(f"Prompt version {PROMPT_VERSION}, without the rules\n")
+    print(f"{'Model':<24}{'Cases':>6}{'Runs':>6}" + "".join(f"{name:>12}" for name in checks) + f"{'Seconds':>10}")
+    for model in sorted({row["model"] for row in rows}):
+        mine = [row for row in rows if row["model"] == model]
+        scores = "".join(f"{sum(row[c] == 'True' for row in mine) / len(mine):>12.0%}" for c in checks.values())
+        # The median, because the first answer also includes loading the model
+        seconds = [float(row["seconds"]) for row in mine if row["seconds"]]
+        print(f"{model:<24}{len({row['case'] for row in mine}):>6}{len(mine):>6}{scores}{median(seconds) if seconds else 0:>10.1f}")
 
 
 def current_commit() -> str:

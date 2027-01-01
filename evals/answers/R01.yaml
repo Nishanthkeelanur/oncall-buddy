@@ -1,0 +1,6 @@
+# The fuel API was down. The longer timeout was added the same day, but has nothing to do with it.
+type: outage
+next_step: retry_later
+must_mention:
+  - [API, fuel-api]
+  - [unavailable, down, outage, not available, "503"]

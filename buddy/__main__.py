@@ -16,11 +16,21 @@ def main() -> int:
     eval_command = commands.add_parser("eval", help="score the model on problems we know the answers to")
     eval_command.add_argument("--repeats", type=int, default=2, help="times to run each case (default: 2)")
     eval_command.add_argument("--case", help="run one case only, such as B01")
+    eval_command.add_argument("--model", help="try another model, such as qwen2.5:14b")
+    commands.add_parser("compare", help="compare every model we have scored")
+    why_command = commands.add_parser("why", help="ask the model why it chose its answer to one case")
+    why_command.add_argument("case", help="the case to ask about, such as B01")
     args = parser.parse_args()
 
     try:
         if args.command == "eval":
-            evals.run(args.repeats, args.case)
+            evals.run(args.repeats, args.case, args.model)
+            return 0
+        if args.command == "compare":
+            evals.compare()
+            return 0
+        if args.command == "why":
+            evals.why(args.case)
             return 0
         reply = ask(args.role, args.question)
     except SwitchboardError as error:

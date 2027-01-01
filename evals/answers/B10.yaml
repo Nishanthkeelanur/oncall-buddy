@@ -1,0 +1,6 @@
+# The API sent a station with no price. The job could skip it, or someone could ask the supplier.
+type: bad_data
+next_step: [fix, human]
+must_mention:
+  - price_pence
+  - ["null", empty, missing, no price]

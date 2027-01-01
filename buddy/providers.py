@@ -45,6 +45,7 @@ class OllamaProvider(Provider):
             "model": model,
             "messages": messages,
             "stream": False,
+            "think": self.settings.get("think", False),
             "options": {"temperature": 0, "num_ctx": self.settings["context_tokens"]},
         }
         if reply_shape:

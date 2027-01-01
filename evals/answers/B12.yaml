@@ -1,0 +1,6 @@
+# The job can't write its file. Nothing is wrong with the code.
+type: environment
+next_step: human
+must_mention:
+  - [permission, permissions, denied, read-only]
+  - [cheapest_by_region.csv, reports, file, folder, directory]

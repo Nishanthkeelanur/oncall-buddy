@@ -5,6 +5,7 @@ score in the evals, or they aren't worth adding.
 """
 import difflib
 
+from buddy.rules import known_type
 from buddy.switchboard import Reply, ask
 
 # Change this whenever PROMPT or REPLY_SHAPE changes, so scores can be compared.
@@ -71,9 +72,21 @@ REPLY_SHAPE = {
 }
 
 
-def diagnose(case: dict) -> Reply:
-    """Ask the model what is wrong with one run."""
-    return ask("diagnosis", build_prompt(case), REPLY_SHAPE)
+def diagnose(case: dict, model: str | None = None) -> Reply:
+    """Ask the model what is wrong with one run.
+
+    If a rule is certain of the type, it replaces the model's choice. The model's
+    own choice is kept as "model_type", so the two can be scored separately.
+    """
+    reply = ask("diagnosis", build_prompt(case), REPLY_SHAPE, model)
+    model_type, rule_type = reply.answer["type"], known_type(case)
+    reply.answer = {
+        **reply.answer,
+        "type": rule_type or model_type,
+        "type_from": "rule" if rule_type else "model",
+        "model_type": model_type,
+    }
+    return reply
 
 
 def build_prompt(case: dict) -> str:

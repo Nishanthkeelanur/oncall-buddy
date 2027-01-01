@@ -1,0 +1,6 @@
+# Airflow says success, but the API sent no prices. Nothing failed, so this is easy to miss.
+type: bad_data
+next_step: human
+must_mention:
+  - ["0", zero, "no", empty, none, nothing]
+  - [prices, price, raw_prices, rows, data]

@@ -3,7 +3,7 @@ import csv
 
 import pytest
 
-from buddy import evals
+from buddy import diagnose, evals
 from buddy.diagnose import NEXT_STEPS, TYPES, build_prompt, code_changes, column_changes
 from buddy.evals import load, made_up_names, mentions, score
 from buddy.switchboard import BadReply, Reply
@@ -29,6 +29,12 @@ def test_a_right_answer_passes_every_check():
 def test_each_mistake_fails_only_its_own_check(change, failed_check):
     result = score({**GOOD, **change}, ANSWER, "avg_price")
     assert [check for check, ok in result.items() if not ok] == [failed_check]
+
+
+def test_next_step_can_have_more_than_one_right_answer():
+    answer = {**ANSWER, "next_step": ["fix", "human"]}
+    assert score(GOOD, answer, "avg_price")["right_next_step"]
+    assert not score({**GOOD, "next_step": "nothing"}, answer, "avg_price")["right_next_step"]
 
 
 def test_only_whole_words_count():
@@ -63,7 +69,8 @@ def test_column_changes(before, now, expected):
 def test_case_is_fair(case_id):
     """Each case has a valid answer, can be solved from its evidence, and gives nothing away."""
     answer, prompt = ANSWERS[case_id], build_prompt(CASES[case_id])
-    assert answer["type"] in TYPES and answer["next_step"] in NEXT_STEPS
+    steps = [answer["next_step"]] if isinstance(answer["next_step"], str) else answer["next_step"]
+    assert answer["type"] in TYPES and set(steps) <= set(NEXT_STEPS)
     for item in answer["must_mention"]:
         words = [item] if isinstance(item, str) else item
         assert any(mentions(prompt, word) for word in words)
@@ -82,7 +89,7 @@ def results(monkeypatch, tmp_path):
 
 def test_run_saves_a_row_for_every_repeat(monkeypatch, results):
     diagnosis = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong."}
-    monkeypatch.setattr(evals, "diagnose", lambda case: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
     evals.run(repeats=2)
     evals.run(repeats=1, only="H01")
     rows = list(csv.DictReader(results.open(encoding="utf-8")))
@@ -90,8 +97,44 @@ def test_run_saves_a_row_for_every_repeat(monkeypatch, results):
     assert rows[-1]["right_type"] == "True"
 
 
+def test_compare_shows_each_model_that_was_run(monkeypatch, results, capsys):
+    diagnosis = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong."}
+    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", args[3], 1.0, 10, 5, 1))
+    evals.run(repeats=1, only="H01", model="small")
+    evals.run(repeats=1, only="B01", model="large")
+    capsys.readouterr()
+    evals.compare()
+    lines = {line.split()[0]: line for line in capsys.readouterr().out.splitlines() if line}
+    assert "100%" in lines["small"]
+    assert "0%" in lines["large"]
+
+
+def test_a_rule_replaces_the_type_but_keeps_what_the_model_said(monkeypatch, results):
+    diagnosis = {"type": "bad_code", "next_step": "fix", "cause": "The code is wrong."}
+    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    row = evals.run(repeats=1, only="B01")[0]
+    assert (row["type"], row["type_from"], row["right_type"]) == ("schema_change", "rule", True)
+    assert (row["model_type"], row["model_right_type"]) == ("bad_code", False)
+
+
+def test_why_asks_about_the_wrong_type(monkeypatch, results, capsys):
+    asked = []
+    diagnosis = {"type": "bad_code", "next_step": "fix", "cause": "The code is wrong."}
+    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+
+    def fake_ask(role, prompt):
+        asked.append(prompt)
+        return Reply("Because.", role, "qwen", 1.0, 10, 5, 1)
+
+    monkeypatch.setattr(evals, "ask", fake_ask)
+    evals.why("B01")
+    assert 'Why did you choose the type "bad_code" and not "schema_change"?' in asked[0]
+    assert "Because." in capsys.readouterr().out
+    assert not results.exists()  # not scored, so nothing is saved
+
+
 def test_an_unusable_answer_counts_as_wrong(monkeypatch, results):
-    def fail(case):
+    def fail(case, model):
         raise BadReply("nonsense")
 
     monkeypatch.setattr(evals, "diagnose", fail)

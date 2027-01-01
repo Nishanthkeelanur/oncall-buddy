@@ -63,6 +63,13 @@ def test_gives_up_after_two_bad_replies(fake_model):
     assert len(sent) == 2
 
 
+def test_model_can_be_swapped_for_one_call(fake_model):
+    fake_model("Hello", "Hello")
+    usual = ask("triage", "Hi").model
+    assert usual != "other"
+    assert ask("triage", "Hi", model="other").model == "other"
+
+
 def test_unknown_role_is_a_clear_error():
     with pytest.raises(SettingsError, match="No role called 'chef'"):
         ask("chef", "Hi")

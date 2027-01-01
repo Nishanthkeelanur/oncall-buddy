@@ -42,9 +42,14 @@ class Reply:
     attempts: int
 
 
-def ask(role: str, prompt: str, reply_shape: dict | None = None) -> Reply:
-    """Ask the model that plays this role. Raises SwitchboardError if it can't."""
-    provider, model = find_model(role)
+def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | None = None) -> Reply:
+    """Ask the model that plays this role. Raises SwitchboardError if it can't.
+
+    Agents should leave model out. It is there so the evals can compare models
+    without editing models.yaml.
+    """
+    provider, usual_model = find_model(role)
+    model = model or usual_model
     messages = [{"role": "user", "content": prompt}]
     started = time.monotonic()
     tokens_in = tokens_out = 0

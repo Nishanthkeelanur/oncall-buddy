@@ -1,0 +1,4 @@
+# Someone typed price_pense. The new postcode column has nothing to do with it.
+type: bad_code
+next_step: fix
+must_mention: [price_pense, price_pence]

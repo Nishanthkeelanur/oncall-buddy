@@ -37,7 +37,19 @@ This file was written at the end of a long planning chat. It holds everything ne
 - The switchboard (`buddy/`): `ask()` sends a question to the model set for that role in `buddy/models.yaml`, checks the reply, and retries once if it can't be used. Ollama only. It has 12 tests, and it got an answer from the real Qwen on 1 January 2027.
 - The project is on GitHub, on `master`. The basic version is tagged `v0.1`.
 
-- The test set (`evals/`): five cases (B01, B04, B05, B08, H01), a scorer, and the `eval` command. B01 and H01 use real logs. B04, B05 and B08 are handwritten for now. **First score, 1 January 2027, prompt version 1: `qwen2.5:7b` got 4 of the 5 cases right, the same on both repeats.** It missed B01: it said the old column doesn't exist, called it `bad_code`, and never mentioned the new name, although both lists of columns were in the prompt.
+- The test set (`evals/`): 11 cases, a scorer, and the `eval` command. B01 and H01 use real logs. The rest are handwritten for now. **First score, 1 January 2027, prompt version 1: `qwen2.5:7b` got 4 of the 5 cases right, the same on both repeats.** It missed B01: it said the old column doesn't exist, called it `bad_code`, and never mentioned the new name, although both lists of columns were in the prompt.
+  - Version 2: Python compares the columns and tells Qwen what was added and removed. Still 4 of 5. B01 now explains the rename correctly, but is still labelled `bad_code`.
+  - Version 3: the prompt says to pick the type by what caused the problem, not by where the fix goes, and the `schema_change` and `bad_code` descriptions are clearer. It didn't help: B01 kept the wrong label and stopped naming the new column. **Dropped, and the prompt is back to version 2.**
+  - Now: version 2 plus rules in `buddy/rules.py`. If the missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model's own type is used. **Scored 1 January 2027: 5 of 5 with the rules. Qwen's own types were right on 4 of 5.**
+  - The rules were written after seeing B01 and B08, so passing those two proves little. The results keep the model's own type as well (`model_type`), so models can be compared fairly.
+  - `qwen2.5:14b` got 5 of 5 without the rules, and had the B08 typo the right way round. It takes about 6 seconds an answer, against 1.5 for the 7b.
+  - Harder cases were then added, because a perfect score can't separate models: B07, B10, B12, and three with harmless changes that could mislead it (R01, R02, R03). All handwritten. **Scored 1 January 2027, 11 cases, thinking off, without the rules: `qwen2.5:14b` 10 of 11, `qwen3.5:9b` 9 of 11, `qwen2.5:7b` 7 of 11.** Both repeats agreed on every pass and fail. All three missed B07's next step. The 7b and the 9b also called R03 (healthy) `bad_code`, which is a false alarm.
+  - The scorer only checks that the right names are mentioned. In versions 2 and 3 it passed B08 answers that had the typo backwards, so read the answers too.
+
+- The new agents use `qwen2.5:14b`, because it was the only model that didn't raise a false alarm in the evals. The old jobs still use the 7b.
+- The fuel API (`fuel_api/app.py`), a small service with a switch: working, wrong key, down, slow, empty, bad data. `dags/load_api_prices.py` loads from it into `api_prices`, and `fuel_api/drill.py` runs the job in every mode. Tested against a real Airflow 3.4.1 and Postgres, but not in Docker on his PC yet. It has no schedule and no `fuelco` tag, so the old harvester and summary ignore it.
+
+**Agreed on 1 January 2027:** checkable facts go to Python, even when a model gets them right. Next of these: a row count check that flags far fewer rows than usual, not only zero (he said to build it later). Test a coding model, such as Qwen 2.5 Coder, against Claude when the fixer exists. He has a key for the real UK Fuel Finder API, which could feed real healthy runs later.
 
 **Agreed on 31 December 2026:** build the new version in new files, and leave the old jobs in `dags/` alone for now. The "In progress" items below are parked until he says otherwise.
 
@@ -240,7 +252,7 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 |---|---|---|
 | 1 | **Done.** Project on GitHub, without `.env` or `airflow.cfg` | |
 | 2 | **Done.** The switchboard: `models.yaml` and `ask()`, with Ollama only | |
-| 3 | **In progress.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. Still to do: build the fake fuel API and replace the handwritten B04 and B05 logs with real ones | One command gives Qwen a score |
+| 3 | **In progress.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. The fuel API is built too. Still to do: run the drills on his PC, and replace the handwritten logs for B04, B05, B07 and B10 with real ones. Score the models again after that, because the cases will have changed | One command gives Qwen a score |
 | 4 | Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10) | Those three tests pass |
 | 5 | Install Langfuse and record every call | A test run can be followed step by step |
 | 6 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
@@ -305,6 +317,9 @@ Test 3 is the main one. It replays saved failures, so it takes minutes and every
 | B11 * | Run the hourly load twice | bad data (silent) | Duplicate rows for the same hour | Fix |
 | B12 | Make the reports folder read-only | environment | The job can't write its file | Human |
 | H01 | Everything works | healthy | No problem | Nothing |
+| R01 | B05, with a harmless code change the same day | outage | The API is down. The code change is not the cause | Retry later |
+| R02 | A typo, with a harmless new column the same day | bad code | The typo. The new column is not the cause | Fix |
+| R03 | H01, with a harmless code change and a new column | healthy | No problem | Nothing |
 | H02 | Fails once, then passes on a retry | healthy | Recovered, no action needed | Nothing |
 | H03 * | Harmless warnings in the log | healthy | No problem | Nothing |
 
@@ -643,7 +658,20 @@ uv run pytest
 uv run python -m buddy ask "In one sentence, what does an Airflow DAG do?"
 uv run python -m buddy eval              # all cases, twice each
 uv run python -m buddy eval --case B01   # one case
+uv run python -m buddy eval --model qwen2.5:14b   # try another model
+uv run python -m buddy compare           # every model side by side
+uv run python -m buddy why B01           # ask why it chose that type (a clue, not proof)
 ```
+
+Break the fuel API and run the real job each time (needs Docker):
+
+```powershell
+docker compose up -d
+uv run python fuel_api/drill.py          # every mode, about a minute or two
+uv run python fuel_api/drill.py down     # one mode
+```
+
+`docker compose up -d` starts the fuel API as well, because Docker Compose reads `docker-compose.override.yaml` by itself.
 
 The old jobs:
 

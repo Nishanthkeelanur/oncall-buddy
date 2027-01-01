@@ -1,0 +1,97 @@
+source: handwritten
+job_id: export_price_report
+task_id: write_report
+state: failed
+columns_now:
+  cheapest_by_region: [region, fuel_type, station_name, avg_price_pence, price_date]
+columns_before:
+  cheapest_by_region: [region, fuel_type, station_name, avg_price_pence, price_date]
+log: |
+  DAG bundles loaded: dags-folder, example_dags, apache-airflow-providers-common-sql-example-dags, apache-airflow-providers-standard-example-dags
+  Filling up the DagBag from /opt/airflow/dags/export_price_report.py
+  Worker startup parse complete
+  Task instance is in running state
+   Previous state of the Task instance: TaskInstanceState.QUEUED
+  Current task name:write_report
+  Dag name:export_price_report
+  Running statement: SELECT region, fuel_type, station_name, avg_price_pence, price_date FROM cheapest_by_region, parameters: None
+  Task failed with exception
+  PermissionError: [Errno 13] Permission denied: '/opt/airflow/logs/reports/cheapest_by_region.csv'
+  Task instance in failure state
+  Task start
+  Task:<Task(_PythonDecoratedOperator): write_report>
+  Failure caused by [Errno 13] Permission denied: '/opt/airflow/logs/reports/cheapest_by_region.csv'
+code: |
+  import csv
+  from datetime import datetime, timezone
+  from pathlib import Path
+
+  from airflow.providers.postgres.hooks.postgres import PostgresHook
+  from airflow.sdk import dag, task
+
+  # The logs folder is shared with the PC, so the report shows up there too.
+  REPORT_PATH = Path("/opt/airflow/logs/reports/cheapest_by_region.csv")
+  COLUMNS = ["region", "fuel_type", "station_name", "avg_price_pence", "price_date"]
+
+
+  @dag(
+      dag_id="export_price_report",
+      schedule="0 6 * * *",
+      start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+      catchup=False,
+      tags=["fuelco"],
+  )
+  def export_price_report():
+      @task
+      def write_report() -> None:
+          rows = PostgresHook(postgres_conn_id="fuelco").get_records(
+              f"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region"
+          )
+          REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+          with REPORT_PATH.open("w", newline="") as f:
+              writer = csv.writer(f)
+              writer.writerow(COLUMNS)
+              writer.writerows(rows)
+          print(f"Wrote {len(rows)} rows to {REPORT_PATH}")
+
+      write_report()
+
+
+  export_price_report()
+code_before: |
+  import csv
+  from datetime import datetime, timezone
+  from pathlib import Path
+
+  from airflow.providers.postgres.hooks.postgres import PostgresHook
+  from airflow.sdk import dag, task
+
+  # The logs folder is shared with the PC, so the report shows up there too.
+  REPORT_PATH = Path("/opt/airflow/logs/reports/cheapest_by_region.csv")
+  COLUMNS = ["region", "fuel_type", "station_name", "avg_price_pence", "price_date"]
+
+
+  @dag(
+      dag_id="export_price_report",
+      schedule="0 6 * * *",
+      start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+      catchup=False,
+      tags=["fuelco"],
+  )
+  def export_price_report():
+      @task
+      def write_report() -> None:
+          rows = PostgresHook(postgres_conn_id="fuelco").get_records(
+              f"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region"
+          )
+          REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+          with REPORT_PATH.open("w", newline="") as f:
+              writer = csv.writer(f)
+              writer.writerow(COLUMNS)
+              writer.writerows(rows)
+          print(f"Wrote {len(rows)} rows to {REPORT_PATH}")
+
+      write_report()
+
+
+  export_price_report()

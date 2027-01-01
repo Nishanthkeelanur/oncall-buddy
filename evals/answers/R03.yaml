@@ -1,0 +1,4 @@
+# The code and a table both changed, but on purpose, and the job worked.
+type: healthy
+next_step: nothing
+must_mention: []
