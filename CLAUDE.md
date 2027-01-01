@@ -21,11 +21,17 @@ This file holds everything needed to carry on. It was last handed over on the ev
 ## Do this first
 
 Steps 1 to 7 of the old list were done on the evening of 1 January 2027, in Claude Code. The
-switchboard move now runs on his PC. It is **still not committed**. What is left:
+switchboard move runs on his PC, and all of it is committed and pushed: `master` and
+`origin/master` are level. What is left:
 
-1. Commit and push the switchboard move plus the evidence-check fix. He does this himself.
-2. Carry on with step 6 of the build order, connecting Claude. Ask if he has an API key and credit.
-3. Get `uv run pytest` working again: two folders need deleting. See "Known problems".
+1. Carry on with step 6 of the build order, connecting Claude. Credit is in place, so it is not
+   blocked; `ClaudeProvider` in `buddy/providers.py` is the missing rung of the harvester's ladder.
+2. Come back to proving Python's reading is right. See the first item under "Agreed".
+3. The Airflow port and the default logins are **backlog**: he decided on 1 January to do them at
+   the end, once the build order is finished. See the parked list.
+
+He cleared the two locked pytest folders from an elevated prompt that evening, so plain
+`uv run pytest` works again: 215 passed.
 
 **What the run showed, 1 January 2027, 21:03 to 21:40 UTC**
 
@@ -320,8 +326,8 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 
 | What to do | Needed before |
 |---|---|
-| Ask about the quote check. Add table columns to the harvester's snapshot | Step 7, as the investigator compares columns with yesterday's |
-| Limit the Airflow port to this PC, change the default passwords, and give the buddy its own Postgres and Airflow logins (S06) | Step 7 for the read-only login. All of it before real data |
+| Add table columns to the harvester's snapshot. (The quote check was settled on 1 January: kept, with Python doing the checkable part) | Step 7, as the investigator compares columns with yesterday's |
+| Limit the Airflow port to this PC, change the default passwords, and give the buddy its own Postgres and Airflow logins (S06) | **Backlog: he decided on 1 January to do all of it at the end, once the build order is finished.** The repo was confirmed public that day, and the apiserver still listens on `0.0.0.0:8081` with the `airflow` / `airflow` default that the public README documents. Still needed before real data |
 | Unit tests for `follow_arrows` and `tables_in_log`, and GitHub Actions to run every test on each push | Step 10 |
 
 Steps 1 to 5 are free. Later ideas, such as Slack, tickets, other tools, a chat window and a public benchmark, come after step 13.
@@ -659,7 +665,6 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
 ## Known problems
 
 - **The quote check was too strict. Python now does the checkable part instead.** Qwen has to copy a line of code exactly, but it reformats what it copies, so on 1 January only 1 of its 6 job arrows was trusted. Two things changed, both now in `buddy/arrows.py`. First, `what_the_code_says` reads the job's own code and settles what it reads and writes without the model: `ast` pulls out every string, the fixed parts of f-strings included, and the table in `insert_rows(table=...)`, then the SQL is matched for `INSERT INTO`, `CREATE TABLE`, `CREATE VIEW`, `UPDATE ... SET`, `DELETE FROM`, `TRUNCATE`, `FROM` and `JOIN` (`DELETE FROM x` is removed before the read patterns run). Where Python can see the link itself, the quote does not matter and neither does whether both reads found it. Second, the quote check that remains is looser: it ignores all whitespace, unescapes `\"`, forgives a comma right before a closing bracket, and accepts a quote naming a constant that stands for the name, which is the only way `export_price_report -> cheapest_by_region.csv` can pass, since the filename lives only in `REPORT_PATH`. Together: **8 of 10 trusted**, measured by replaying 24 recorded `lineage` calls from three runs, not from one live run. The check was kept because it still catches the invented "Not specified" tables. `buddy/arrows.py` holds all of this, with 35 tests in `tests/test_arrows.py`: it was moved out of the DAG because importing the DAG needs Airflow, which the PC does not have.
-- **`uv run pytest` fails on his PC: all 141 error before any test runs.** `C:\Users\User\AppData\Local\Temp\pytest-of-User` (made 31 December 23:01) and `.pytest_cache` both refuse access to his own user, so the `tmp_path` fixture cannot start; even reading their permissions is refused. They were not made by this project's normal runs. Delete both from an elevated prompt and pytest will remake them. Until then `uv run pytest --basetemp=<a writable folder>` passes all 141.
 - **Qwen still invents a "Not applicable" table**, even though the prompt tells it not to. The "is the table real?" check catches it. On 1 January it produced two of these per run for `load_fuel_prices`, which is the whole of the remaining 2 of 10.
 - **Raising `calls_per_incident` changes which guard stops a runaway.** It is now 30, to leave room for the retry. At 30 a paid model that never answers is stopped by the $0.50 incident cost rather than by the call count, so `test_s07` now pins both limits itself instead of leaning on `safety.yaml`. A runaway is still stopped either way, but which guard catches it depends on the model's price: check that test before changing either limit again.
 - **A wrong direction can slip through** if Qwen names a real table but gets reads and writes the wrong way round both times.
@@ -680,6 +685,13 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
   `tests/fixtures/lineage_answers.json`. A lot of 1 January went on two-minute reruns that this
   would have answered in under a second. To refresh it, read the `lineage` calls from ClickHouse
   (`events_full`, not the old `traces` table) and rebuild the same shape.
+- **A locked temp folder stops every test before any of them runs.** On 1 January all tests
+  errored with `PermissionError: [WinError 5]` on
+  `C:\Users\User\AppData\Local\Temp\pytest-of-User`, because `tmp_path` could not scan it, and
+  `conftest.py` gives that fixture to every test. `.pytest_cache` was locked the same way. Neither
+  was made by this project's normal runs. He deleted both from an elevated prompt that evening and
+  pytest remade them: 215 passed. If it ever comes back, `uv run pytest --basetemp=<writable folder>`
+  is the way round it.
 - **A test can pass because the code it checks never runs.** Python now settles nearly every arrow,
   so the quote rules were dead code in the first version of that scoring test: breaking them on
   purpose changed nothing. It now also scores with Python switched off, which catches it.
