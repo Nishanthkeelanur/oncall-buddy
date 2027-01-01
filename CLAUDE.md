@@ -16,7 +16,8 @@ This file holds everything needed to carry on. It was last handed over on the ev
 2. Check the real state before trusting this file: `git status`, `git log`, `docker compose ps`, and `logs/reports/morning_summary.md`.
 3. Tell Nishanth in two or three lines where things are and what's next, then start.
 
-**Built or planned?** Everything under "Where things stand" exists. Triage, the investigator, fixer, verifier, scribe, skills, incident memory, the audit log and the pull request checker are all plans. Don't describe them as working.
+**Built or planned?** Everything under "Where things stand" exists. Claude is connected and proven by
+a real call, but it has never been scored against Qwen, so don't say how good it is at anything. Triage, the investigator, fixer, verifier, scribe, skills, incident memory, the audit log and the pull request checker are all plans. Don't describe them as working.
 
 ## Do this first
 
@@ -314,7 +315,7 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 | 3 | The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. The fuel API is built too, and B04, B05, B07, B10 and R01 now use real logs from its drills. **Done.** `qwen2.5:14b` got 10 of 11 on the real logs. B07 is the only miss | One command gives Qwen a score |
 | 4 | **Done.** Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10). Still missing from the limits table: investigator tool calls and fix attempts, which come with those agents | Those three tests pass |
 | 5 | **Done.** Install Langfuse and record every call | A test run can be followed step by step |
-| 6 | **Next.** Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
+| 6 | **Part done, and not finished.** Claude is connected and a real call is proven: `ClaudeProvider`, a `claude` provider and the `fixer` and `lineage_last_resort` roles in `models.yaml`, with the key in `.env`. The scores are **not** done, so this step is not done. Two things are needed: `eval --model` only changes the model name, not the provider, so a Claude model name would be sent to Ollama and fail; and the run itself costs money. **He decided on 1 January not to spend on it yet.** Ask before running it | Qwen and Claude have scores side by side |
 | 7 | Triage and the investigator, with the fixed tools, the audit log and three starter skills (S01, S02, S05) | They score at least as well as the single prompt |
 | 8 | Freshness and row count checks, and the rest of the problems | All 15 problems run |
 | 9 | The verifier, then the fixer (S03, S08) | A tested fix is produced for B01 |
