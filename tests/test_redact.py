@@ -92,12 +92,14 @@ def test_ask_never_sends_a_secret(monkeypatch):
     sent = []
 
     class FakeProvider(switchboard.Provider):
+        free = True
+
         def chat(self, model, messages, reply_shape):
             sent.append(messages)
             return switchboard.RawAnswer("ok", 1, 1, False)
 
     monkeypatch.setitem(switchboard.PROVIDERS, "ollama", FakeProvider)
-    ask("triage", "The log says password=hunter2 and key sk-" + "ant-" + "x" * 30)
+    ask("triage", "The log says password=hunter2 and key sk-" + "ant-" + "x" * 30, incident="test")
     assert "hunter2" not in str(sent) and "xxxx" not in str(sent)
 
 
@@ -105,6 +107,8 @@ def test_nothing_is_sent_if_redaction_breaks(monkeypatch):
     sent = []
 
     class FakeProvider(switchboard.Provider):
+        free = True
+
         def chat(self, model, messages, reply_shape):
             sent.append(messages)
 
@@ -114,6 +118,6 @@ def test_nothing_is_sent_if_redaction_breaks(monkeypatch):
     monkeypatch.setitem(switchboard.PROVIDERS, "ollama", FakeProvider)
     monkeypatch.setattr(switchboard, "redact", broken)
     with pytest.raises(RedactionFailed) as error:
-        ask("triage", "password=hunter2")
+        ask("triage", "password=hunter2", incident="test")
     assert sent == []
     assert "hunter2" not in str(error.value)

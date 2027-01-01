@@ -48,6 +48,7 @@ This file was written at the end of a long planning chat. It holds everything ne
 
 - The new agents use `qwen2.5:14b`, because it was the only model that didn't raise a false alarm in the evals. The old jobs still use the 7b.
 - Redaction (`buddy/redact.py`): `ask()` takes passwords, keys, emails and phone numbers out of every prompt, and sends nothing if that breaks. It uses the values in `.env` plus patterns. It can't read the Airflow connections, and it skips secrets under 8 characters unless they are labelled, such as `password=`. The old jobs don't use it yet.
+- Limits, modes and the kill switch (`buddy/safety.py`, settings in `buddy/safety.yaml`): checked before every AI call, including retries. Every call needs an incident ID from `new_incident()`. Each call is booked at its highest possible cost first, in `logs/buddy_usage.db`, then corrected. If anything can't be read, the answer is no. Actions such as opening a pull request must call `require()` first.
 - The fuel API (`fuel_api/app.py`), a small service with a switch: working, wrong key, down, slow, empty, bad data. `dags/load_api_prices.py` loads from it into `api_prices`, and `fuel_api/drill.py` runs the job in every mode. All six drills passed on his PC on 1 January 2027. It has no schedule and no `fuelco` tag, so the old harvester and summary ignore it.
 
 **Agreed on 1 January 2027:** checkable facts go to Python, even when a model gets them right. Next of these: a row count check that flags far fewer rows than usual, not only zero (he said to build it later). Test a coding model, such as Qwen 2.5 Coder, against Claude when the fixer exists. He has a key for the real UK Fuel Finder API, which could feed real healthy runs later.
@@ -254,8 +255,8 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 | 1 | **Done.** Project on GitHub, without `.env` or `airflow.cfg` | |
 | 2 | **Done.** The switchboard: `models.yaml` and `ask()`, with Ollama only | |
 | 3 | The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command are built. Qwen has its first score. The fuel API is built too, and B04, B05, B07, B10 and R01 now use real logs from its drills. **Done.** `qwen2.5:14b` got 10 of 11 on the real logs. B07 is the only miss | One command gives Qwen a score |
-| 4 | **In progress.** Redaction is done (`buddy/redact.py`). Still to do: limits, modes and the kill switch inside `ask()` (S04, S07, S10) | Those three tests pass |
-| 5 | Install Langfuse and record every call | A test run can be followed step by step |
+| 4 | **Done.** Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10). Still missing from the limits table: investigator tool calls and fix attempts, which come with those agents | Those three tests pass |
+| 5 | **Next.** Install Langfuse and record every call | A test run can be followed step by step |
 | 6 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
 | 7 | Triage and the investigator, with the fixed tools, the audit log and three starter skills (S01, S02, S05) | They score at least as well as the single prompt |
 | 8 | Freshness and row count checks, and the rest of the problems | All 15 problems run |
@@ -611,8 +612,8 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
 - The buddy uses the full admin login for both Postgres and Airflow.
 - The passwords are the defaults (`airflow` / `airflow`).
 - **Airflow's port is open to the home network, not just this PC.** The compose file says `"8081:8080"`. Changing it to `"127.0.0.1:8081:8080"` limits it to this PC. With the default password, anyone on the same network may be able to log in, and Airflow can run code.
-- Logs go to the model without redaction. Today that's only Qwen on the same PC. It has to be fixed before the first Claude call.
-- There are no limits, kill switch or audit log yet.
+- The two old AI jobs (`harvest_metadata` and `morning_summary`) don't go through `ask()`, so they have no redaction, limits or kill switch. They only talk to Qwen on the same PC. Move them before the first Claude call.
+- There is no audit log yet.
 
 ## Known problems
 
@@ -661,6 +662,8 @@ uv run python -m buddy eval              # all cases, twice each
 uv run python -m buddy eval --case B01   # one case
 uv run python -m buddy eval --model qwen2.5:14b   # try another model
 uv run python -m buddy compare           # every model side by side
+uv run python -m buddy mode off          # the kill switch. "mode observe" turns it back on
+uv run python -m buddy usage             # today's AI calls and cost
 uv run python -m buddy redact "password=hunter2"   # see what gets taken out
 uv run python -m buddy why B01           # ask why it chose that type (a clue, not proof)
 ```

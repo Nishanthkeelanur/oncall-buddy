@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from buddy import evals
+from buddy import evals, safety
 from buddy.providers import SwitchboardError
 from buddy.redact import redact
 from buddy.switchboard import ask
@@ -23,6 +23,9 @@ def main() -> int:
     why_command.add_argument("case", help="the case to ask about, such as B01")
     redact_command = commands.add_parser("redact", help="show what would be taken out of some text")
     redact_command.add_argument("text")
+    mode_command = commands.add_parser("mode", help="show or change how much the buddy may do")
+    mode_command.add_argument("mode", nargs="?", choices=safety.MODES, help='"off" is the kill switch')
+    commands.add_parser("usage", help="show today's AI calls and cost")
     args = parser.parse_args()
 
     try:
@@ -38,9 +41,20 @@ def main() -> int:
         if args.command == "why":
             evals.why(args.case)
             return 0
-        reply = ask(args.role, args.question)
+        if args.command == "mode":
+            if args.mode:
+                safety.set_mode(args.mode)
+            print(f"Mode: {safety.read_settings()['mode']}")
+            return 0
+        if args.command == "usage":
+            settings, used = safety.read_settings(), safety.usage_today()
+            print(f"Mode: {settings['mode']}")
+            print(f"Today: {used['calls']} AI calls for {used['incidents']} incidents")
+            print(f"Cost: ${used['cost']:.4f} of ${settings['limits']['cost_per_day']:.2f}")
+            return 0
+        reply = ask(args.role, args.question, incident=safety.new_incident("question"))
     except SwitchboardError as error:
-        print(f"No answer: {error}", file=sys.stderr)
+        print(f"Stopped: {error}", file=sys.stderr)
         return 1
     print(reply.answer)
     print(f"\n[{reply.role} | {reply.model} | {reply.seconds:.1f}s | {reply.tokens_in} tokens in, {reply.tokens_out} out]")

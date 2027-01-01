@@ -1,0 +1,16 @@
+# How much the buddy may do, and when it has to stop. Read before every AI call,
+# so a change here also stops work that is already under way.
+
+# "off"     the kill switch: no AI calls and no actions
+# "observe" find the cause and write the summary
+# "suggest" also show a proposed fix that has been tested
+# "propose" also open a pull request
+# No mode merges or deploys anything.
+mode: "observe"
+
+# Costs are in US dollars. A day is a UTC day.
+limits:
+  calls_per_incident: 15
+  cost_per_incident: 0.50
+  minutes_per_incident: 15
+  cost_per_day: 2.00

@@ -4,11 +4,12 @@ An agent says who it is and what it wants to know. The switchboard looks up its
 model in models.yaml, takes any secrets out of the question, sends it, checks the
 reply, and hands it back.
 
-    reply = ask("triage", "What broke? ...", reply_shape=SHAPE)
+    reply = ask("triage", "What broke? ...", reply_shape=SHAPE, incident=incident)
     reply.answer   # a dict that matches SHAPE, or plain text if no shape was given
 
-Not built yet: limits, the kill switch, and recording calls.
-They all belong in ask(), so that no agent can skip them.
+The mode and the limits in safety.yaml are checked before every call, including
+retries. Not built yet: recording calls in Langfuse. That belongs in ask() too, so
+that no agent can skip it.
 """
 import json
 import time
@@ -20,6 +21,7 @@ import yaml
 
 from buddy.providers import PROVIDERS, Provider, RawAnswer, SwitchboardError
 from buddy.redact import redact
+from buddy.safety import reserve, settle
 
 SETTINGS_PATH = Path(__file__).with_name("models.yaml")
 ATTEMPTS = 2  # one try, then one retry if the reply can't be used
@@ -46,22 +48,33 @@ class Reply:
     tokens_in: int  # added up over every attempt, because retries cost too
     tokens_out: int
     attempts: int
+    cost: float = 0.0  # US dollars
 
 
-def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | None = None) -> Reply:
+def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | None = None, *, incident: str) -> Reply:
     """Ask the model that plays this role. Raises SwitchboardError if it can't.
+
+    incident says which problem the call is for, so that problem's limits apply. Get
+    one from new_incident(), and use it for every call about the same problem.
 
     Agents should leave model out. It is there so the evals can compare models
     without editing models.yaml.
     """
-    provider, usual_model = find_model(role)
+    settings = yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8"))
+    provider, usual_model = find_model(role, settings)
     model = model or usual_model
+    price = find_price(provider, model, settings)
     messages = [{"role": "user", "content": without_secrets(prompt)}]
     started = time.monotonic()
     tokens_in = tokens_out = 0
+    total_cost = 0.0
 
     for attempt in range(1, ATTEMPTS + 1):
+        call_id = reserve(incident, role, model, highest_cost(messages, provider, price))
         raw = provider.chat(model, messages, reply_shape)
+        cost = cost_of(raw.tokens_in, raw.tokens_out, price)
+        settle(call_id, raw.tokens_in, raw.tokens_out, cost)
+        total_cost += cost
         tokens_in += raw.tokens_in
         tokens_out += raw.tokens_out
         try:
@@ -75,7 +88,7 @@ def ask(role: str, prompt: str, reply_shape: dict | None = None, model: str | No
             ]
             continue
         seconds = time.monotonic() - started
-        return Reply(answer, role, model, seconds, tokens_in, tokens_out, attempt)
+        return Reply(answer, role, model, seconds, tokens_in, tokens_out, attempt, total_cost)
 
     raise BadReply(f"{model} gave no usable answer in {ATTEMPTS} attempts. {problem}")
 
@@ -89,9 +102,28 @@ def without_secrets(prompt: str) -> str:
         raise RedactionFailed(f"Couldn't check the prompt for secrets ({type(error).__name__}), so it wasn't sent.") from None
 
 
-def find_model(role: str) -> tuple[Provider, str]:
+def find_price(provider: Provider, model: str, settings: dict) -> dict:
+    if provider.free:
+        return {"in": 0, "out": 0}
+    if model not in settings.get("prices", {}):
+        raise SettingsError(f"No price for {model} in models.yaml, so its cost can't be limited.")
+    return settings["prices"][model]
+
+
+def cost_of(tokens_in: int, tokens_out: int, price: dict) -> float:
+    return (tokens_in * price["in"] + tokens_out * price["out"]) / 1_000_000
+
+
+def highest_cost(messages: list[dict], provider: Provider, price: dict) -> float:
+    """The most a call could cost. It counts every character as a token, and a token is usually about 4."""
+    if provider.free:
+        return 0.0
+    characters = sum(len(message["content"]) for message in messages)
+    return cost_of(characters, provider.settings["max_reply_tokens"], price)
+
+
+def find_model(role: str, settings: dict) -> tuple[Provider, str]:
     """Look up a role in models.yaml. Returns its provider and model name."""
-    settings = yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8"))
     roles = settings["roles"]
     if role not in roles:
         raise SettingsError(f"No role called '{role}' in models.yaml. It has: {', '.join(roles)}.")

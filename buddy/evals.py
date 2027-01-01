@@ -16,6 +16,7 @@ from statistics import median
 import yaml
 
 from buddy.diagnose import NEXT_STEPS, PROMPT_VERSION, TYPES, build_prompt, diagnose
+from buddy.safety import new_incident
 from buddy.switchboard import BadReply, ask
 
 EVALS = Path(__file__).parent.parent / "evals"
@@ -23,7 +24,7 @@ CHECKS = ["right_type", "right_cause", "right_next_step", "no_made_up_names"]
 COLUMNS = [
     "when", "commit", "prompt_version", "model", "case", "repeat", *CHECKS,
     "type", "next_step", "cause", "attempts", "tokens_in", "tokens_out", "seconds",
-    "type_from", "model_type", "model_right_type", "case_hash",
+    "type_from", "model_type", "model_right_type", "case_hash", "cost",
 ]
 
 
@@ -111,7 +112,8 @@ def why(case_id: str) -> None:
     """
     case = pick(load("cases"), case_id)
     right_type = load("answers")[case_id]["type"]
-    diagnosis = diagnose(case).answer
+    incident = new_incident(case_id)
+    diagnosis = diagnose(case, incident=incident).answer
     chosen = diagnosis["model_type"]
     said = {key: diagnosis[key] for key in ("cause", "next_step")} | {"type": chosen}
     question = f'Why did you choose the type "{chosen}"?'
@@ -122,6 +124,7 @@ def why(case_id: str) -> None:
         f"{build_prompt(case)}\nYou have already answered:\n{json.dumps(said)}\n\n"
         f"{question} In two to four sentences of plain text, quote the words in the "
         "instructions or the evidence that led you to it.",
+        incident=incident,
     )
     print(f"{case_id}: {diagnosis['cause']}\nType: {chosen} (should be {right_type})\n\n{question}\n{reply.answer}")
 
@@ -146,6 +149,7 @@ def run_one(case: dict, answer: dict, model: str | None) -> dict:
         "tokens_in": reply.tokens_in,
         "tokens_out": reply.tokens_out,
         "seconds": round(reply.seconds, 1),
+        "cost": reply.cost,
     }
 
 

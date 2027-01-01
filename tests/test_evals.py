@@ -89,7 +89,7 @@ def results(monkeypatch, tmp_path):
 
 def test_run_saves_a_row_for_every_repeat(monkeypatch, results):
     diagnosis = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong."}
-    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    monkeypatch.setattr(diagnose, "ask", lambda *args, **kwargs: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
     evals.run(repeats=2)
     evals.run(repeats=1, only="H01")
     rows = list(csv.DictReader(results.open(encoding="utf-8")))
@@ -99,7 +99,7 @@ def test_run_saves_a_row_for_every_repeat(monkeypatch, results):
 
 def test_compare_shows_each_model_that_was_run(monkeypatch, results, capsys):
     diagnosis = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong."}
-    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", args[3], 1.0, 10, 5, 1))
+    monkeypatch.setattr(diagnose, "ask", lambda *args, **kwargs: Reply(diagnosis, "diagnosis", args[3], 1.0, 10, 5, 1))
     evals.run(repeats=1, only="H01", model="small")
     evals.run(repeats=1, only="B01", model="large")
     capsys.readouterr()
@@ -111,7 +111,7 @@ def test_compare_shows_each_model_that_was_run(monkeypatch, results, capsys):
 
 def test_compare_ignores_scores_from_an_old_version_of_a_case(monkeypatch, results, capsys):
     diagnosis = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong."}
-    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    monkeypatch.setattr(diagnose, "ask", lambda *args, **kwargs: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
     evals.run(repeats=1, only="H01")
     monkeypatch.setitem(CASES, "H01", {**CASES["H01"], "log": "a new log"})
     capsys.readouterr()
@@ -121,7 +121,7 @@ def test_compare_ignores_scores_from_an_old_version_of_a_case(monkeypatch, resul
 
 def test_a_rule_replaces_the_type_but_keeps_what_the_model_said(monkeypatch, results):
     diagnosis = {"type": "bad_code", "next_step": "fix", "cause": "The code is wrong."}
-    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    monkeypatch.setattr(diagnose, "ask", lambda *args, **kwargs: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
     row = evals.run(repeats=1, only="B01")[0]
     assert (row["type"], row["type_from"], row["right_type"]) == ("schema_change", "rule", True)
     assert (row["model_type"], row["model_right_type"]) == ("bad_code", False)
@@ -130,9 +130,9 @@ def test_a_rule_replaces_the_type_but_keeps_what_the_model_said(monkeypatch, res
 def test_why_asks_about_the_wrong_type(monkeypatch, results, capsys):
     asked = []
     diagnosis = {"type": "bad_code", "next_step": "fix", "cause": "The code is wrong."}
-    monkeypatch.setattr(diagnose, "ask", lambda *args: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
+    monkeypatch.setattr(diagnose, "ask", lambda *args, **kwargs: Reply(diagnosis, "diagnosis", "qwen", 1.0, 10, 5, 1))
 
-    def fake_ask(role, prompt):
+    def fake_ask(role, prompt, incident):
         asked.append(prompt)
         return Reply("Because.", role, "qwen", 1.0, 10, 5, 1)
 

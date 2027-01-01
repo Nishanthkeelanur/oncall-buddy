@@ -30,6 +30,8 @@ class RawAnswer:
 
 
 class Provider(ABC):
+    free = False  # True if it runs on our own machine
+
     def __init__(self, settings: dict):
         self.settings = settings
 
@@ -39,6 +41,8 @@ class Provider(ABC):
 
 
 class OllamaProvider(Provider):
+    free = True
+
     def chat(self, model: str, messages: list[dict], reply_shape: dict | None) -> RawAnswer:
         url = os.environ.get("BUDDY_OLLAMA_URL") or self.settings["url"]
         body = {
@@ -46,7 +50,11 @@ class OllamaProvider(Provider):
             "messages": messages,
             "stream": False,
             "think": self.settings.get("think", False),
-            "options": {"temperature": 0, "num_ctx": self.settings["context_tokens"]},
+            "options": {
+                "temperature": 0,
+                "num_ctx": self.settings["context_tokens"],
+                "num_predict": self.settings["max_reply_tokens"],
+            },
         }
         if reply_shape:
             body["format"] = reply_shape

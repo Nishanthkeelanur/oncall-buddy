@@ -4,7 +4,8 @@ import requests
 
 from buddy import providers, switchboard
 from buddy.providers import ModelUnavailable, OllamaProvider, Provider, RawAnswer
-from buddy.switchboard import BadReply, SettingsError, ask
+from buddy.switchboard import BadReply, SettingsError
+from buddy.switchboard import ask as real_ask
 
 SHAPE = {
     "type": "object",
@@ -12,6 +13,10 @@ SHAPE = {
     "required": ["label"],
 }
 GOOD = '{"label": "outage"}'
+
+
+def ask(*args, **kwargs):
+    return real_ask(*args, incident="test", **kwargs)
 
 
 @pytest.fixture
@@ -25,6 +30,8 @@ def fake_model(monkeypatch):
         waiting, sent = list(replies), []
 
         class FakeProvider(Provider):
+            free = True
+
             def chat(self, model, messages, reply_shape):
                 sent.append(messages)
                 reply = waiting.pop(0)
@@ -92,6 +99,6 @@ def test_ollama_being_down_is_a_clear_error(monkeypatch, failure, message):
         raise failure
 
     monkeypatch.setattr(providers.requests, "post", fail)
-    provider = OllamaProvider({"url": "http://fake", "timeout_seconds": 1, "context_tokens": 100})
+    provider = OllamaProvider({"url": "http://fake", "timeout_seconds": 1, "context_tokens": 100, "max_reply_tokens": 100})
     with pytest.raises(ModelUnavailable, match=message):
         provider.chat("qwen", [], None)

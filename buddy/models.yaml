@@ -7,9 +7,17 @@ providers:
     url: http://127.0.0.1:11434
     timeout_seconds: 300
     context_tokens: 8192
+    max_reply_tokens: 2000
     # Newer models can think before they answer. It is slower, so it is off for now.
     # Needs Ollama 0.31.2 or later, or those models can ignore the reply shape.
     think: false
+
+# US dollars per million tokens, from Anthropic's pricing page on 31 December 2026.
+# A paid model that isn't listed here can't be used, because its cost can't be limited.
+prices:
+  claude-haiku-5-5: {in: 0.10, out: 0.50}
+  claude-sonnet-5-6: {in: 2.00, out: 10.00}
+  claude-opus-5-6: {in: 4.00, out: 20.00}
 
 roles:
   diagnosis:   # one prompt that does everything, for the agents to beat
