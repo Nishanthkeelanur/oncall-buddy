@@ -693,6 +693,14 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
   was made by this project's normal runs. He deleted both from an elevated prompt that evening and
   pytest remade them: 215 passed. If it ever comes back, `uv run pytest --basetemp=<writable folder>`
   is the way round it.
+- **Langfuse's Home page hides traces behind the environment picker.** On 1 January the calls were
+  in ClickHouse but the page looked empty, because the buddy splits its calls between the `default`
+  and `evals` environments and the picker was showing one of them. Set it to all environments.
+  The old `traces` and `observations` tables are empty and stay that way: Langfuse 4 keeps
+  everything in `events_core` and `events_full`, so any view or query reading the old tables shows
+  nothing. To check what was really recorded, query ClickHouse:
+  `docker exec $(docker ps -qf name=clickhouse) clickhouse-client --query "SELECT name, start_time,
+  environment FROM default.events_full ORDER BY start_time DESC LIMIT 10"`.
 - **Anthropic's newer models reject `temperature`.** The first real Claude call, on 1 January,
   came back `400 "`temperature` is deprecated for this model."` from `claude-haiku-5-5`. It is not
   sent any more. Because these models take no seed either, Claude cannot be asked to vary its
