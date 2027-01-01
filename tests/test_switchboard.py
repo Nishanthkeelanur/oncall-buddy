@@ -1,0 +1,90 @@
+"""Tests for the switchboard. A fake provider stands in for the model, so no AI is needed."""
+import pytest
+import requests
+
+from buddy import providers, switchboard
+from buddy.providers import ModelUnavailable, OllamaProvider, Provider, RawAnswer
+from buddy.switchboard import BadReply, SettingsError, ask
+
+SHAPE = {
+    "type": "object",
+    "properties": {"label": {"type": "string", "enum": ["outage", "schema_change"]}},
+    "required": ["label"],
+}
+GOOD = '{"label": "outage"}'
+
+
+@pytest.fixture
+def fake_model(monkeypatch):
+    """Call fake_model("reply 1", "reply 2") to choose what the model says.
+
+    Returns a list that fills up with the messages the model was sent.
+    """
+
+    def setup(*replies):
+        waiting, sent = list(replies), []
+
+        class FakeProvider(Provider):
+            def chat(self, model, messages, reply_shape):
+                sent.append(messages)
+                reply = waiting.pop(0)
+                return reply if isinstance(reply, RawAnswer) else RawAnswer(reply, 10, 5, False)
+
+        monkeypatch.setitem(switchboard.PROVIDERS, "ollama", FakeProvider)
+        return sent
+
+    return setup
+
+
+def test_returns_plain_text_when_no_shape_is_given(fake_model):
+    fake_model("  Hello  ")
+    assert ask("triage", "Hi").answer == "Hello"
+
+
+def test_returns_a_dict_when_a_shape_is_given(fake_model):
+    fake_model(GOOD)
+    assert ask("triage", "What broke?", SHAPE).answer == {"label": "outage"}
+
+
+@pytest.mark.parametrize("bad", ["not json", '{"label": "aliens"}', "{}", "", RawAnswer(GOOD, 10, 5, True)])
+def test_retries_once_after_a_bad_reply(fake_model, bad):
+    sent = fake_model(bad, GOOD)
+    reply = ask("triage", "What broke?", SHAPE)
+    assert reply.answer == {"label": "outage"}
+    assert reply.attempts == 2
+    assert (reply.tokens_in, reply.tokens_out) == (20, 10)  # both attempts are counted
+    assert "can't be used" in sent[1][-1]["content"]
+
+
+def test_gives_up_after_two_bad_replies(fake_model):
+    sent = fake_model("nope", "still nope", GOOD)
+    with pytest.raises(BadReply):
+        ask("triage", "What broke?", SHAPE)
+    assert len(sent) == 2
+
+
+def test_unknown_role_is_a_clear_error():
+    with pytest.raises(SettingsError, match="No role called 'chef'"):
+        ask("chef", "Hi")
+
+
+def test_provider_that_is_not_connected_is_a_clear_error(monkeypatch, tmp_path):
+    settings = tmp_path / "models.yaml"
+    settings.write_text("roles: {fixer: {provider: claude, model: some-model}}", encoding="utf-8")
+    monkeypatch.setattr(switchboard, "SETTINGS_PATH", settings)
+    with pytest.raises(SettingsError, match="isn't connected yet"):
+        ask("fixer", "Hi")
+
+
+@pytest.mark.parametrize(
+    "failure, message",
+    [(requests.ConnectionError(), "Is 'ollama serve' running"), (requests.Timeout(), "too long")],
+)
+def test_ollama_being_down_is_a_clear_error(monkeypatch, failure, message):
+    def fail(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(providers.requests, "post", fail)
+    provider = OllamaProvider({"url": "http://fake", "timeout_seconds": 1, "context_tokens": 100})
+    with pytest.raises(ModelUnavailable, match=message):
+        provider.chat("qwen", [], None)

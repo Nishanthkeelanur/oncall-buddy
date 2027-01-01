@@ -6,7 +6,7 @@ Owner: Nishanth. It is a portfolio project for data engineering and AI engineeri
 
 The end goal is an open source project on GitHub, a YouTube video showing it working, and something solid enough to support applications for AI engineering jobs.
 
-Last updated: 31 December 2026. **Update "Where things stand" whenever something is finished.**
+Last updated: 1 January 2027. **Update "Where things stand" whenever something is finished.**
 
 ## Start here (new chat)
 
@@ -14,9 +14,9 @@ This file was written at the end of a long planning chat. It holds everything ne
 
 1. Read "Where things stand" and "Build order". The build order is the only list of steps to follow.
 2. Check the real state before trusting this file: look at `dags/`, `logs/reports/morning_summary.md` and the latest job runs.
-3. Tell Nishanth in two or three lines where things are and what's next, then start on step 1.
+3. Tell Nishanth in two or three lines where things are and what's next, then start on the next step in the build order.
 
-**Built or planned?** Only four fuel company jobs, the harvester and the morning summary exist. Agents, skills, evals, Langfuse, the safety features and the pull request checker are all plans. Don't describe them as working.
+**Built or planned?** Only four fuel company jobs, the harvester, the morning summary and the switchboard exist. Agents, skills, evals, Langfuse, the safety features and the pull request checker are all plans. Don't describe them as working.
 
 ## Working with Nishanth
 
@@ -34,18 +34,23 @@ This file was written at the end of a long planning chat. It holds everything ne
 - The harvester: builds a map of which job reads and writes which table.
 - The morning summary: finds failed jobs, lists what they affect, and gets the likely cause from a local AI. In its first real test, it correctly named a missing column.
 
-**In progress**
+- The switchboard (`buddy/`): `ask()` sends a question to the model set for that role in `buddy/models.yaml`, checks the reply, and retries once if it can't be used. Ollama only. It has 12 tests, and it got an answer from the real Qwen on 1 January 2027.
+- The project is on GitHub, on `master`. The basic version is tagged `v0.1`.
+
+**Agreed on 31 December 2026:** build the new version in new files, and leave the old jobs in `dags/` alone for now. The "In progress" items below are parked until he says otherwise.
+
+**In progress (parked)**
 - `morning_summary.py` now sends the tables' current columns to the AI along with the error. It has not been run on his PC yet. The question is whether Qwen notices that `avg_price_pence` was renamed to `avg_price`.
 - **`build_daily_averages` is broken on purpose** for that test: `daily_averages.avg_price_pence` was renamed to `avg_price`. See "Break and fix" below.
 
 **Not started**
-- Everything under "What we're building next".
+- Everything under "What we're building next", apart from the switchboard.
 
 **Waiting on a decision**
-- Whether to remove the quote check from `harvest_metadata.py` (see "Known problems"). It has been recommended several times and he hasn't said yes, so ask once at step 2 of the build order.
+- Whether to remove the quote check from `harvest_metadata.py` (see "Known problems"). It has been recommended several times and he hasn't said yes, so ask once when that parked item comes up.
 
 **Decided against, for now**
-- Limiting Airflow's port to this PC, and splitting this file up. Nishanth said to leave both for now. The port is in the build order, and should be raised again before the project goes public or handles real data.
+- Limiting Airflow's port to this PC, and splitting this file up. Nishanth said to leave both for now. The port is in the parked list, and should be raised again before the project goes public or handles real data.
 
 **Not known**
 - Whether he has bought Claude API credits yet. There is no API key in `.env`.
@@ -63,7 +68,8 @@ This file was written at the end of a long planning chat. It holds everything ne
 - The Ollama tray app timed out, so start it with `ollama serve` in its own window and leave that open.
 - `.env` holds `AIRFLOW_UID` and `FERNET_KEY`. Never print it or commit it.
 - He has another Airflow container (Snowflake) and an Airflow fork in WSL. Both are separate from this project. Leave them alone.
-- The project is not in git yet. All of it will go on GitHub (his account is `Nishanthkeelanur`), except `.env` and `logs/`.
+- The project is at `github.com/Nishanthkeelanur/oncall-buddy`. `.env`, `logs/` and `config/airflow.cfg` stay out of git, because they can hold passwords or keys.
+- The new code runs on the PC with `uv`, not in Docker. Windows Application Control blocks some compiled packages there, so `jsonschema` is kept below 4.18. Check any new package for this.
 
 ## The jobs
 
@@ -230,25 +236,31 @@ Langfuse is an open source tool that records every AI call and shows it on a das
 
 | Step | What to do | Done when |
 |---|---|---|
-| 1 | Rerun `morning_summary` for the rename test, note what Qwen said, then fix the broken job ("Break and fix") | The summary says "has since recovered" |
-| 2 | Ask about the quote check. Add table columns to the harvester's snapshot | A rename shows up between two snapshots |
-| 3 | Put the project in git and on GitHub. **Create `.gitignore` with `.env` and `logs/` before the first commit** | The repo is on GitHub, without `.env` |
-| 4 | Ask first, as he put this off once: limit the Airflow port to this PC, change the default passwords, and give the buddy its own Postgres and Airflow logins (test S06) | The buddy works without admin logins |
-| 5 | Unit tests for `follow_arrows` and `tables_in_log`, run by GitHub Actions | Tests pass on every push |
-| 6 | `models.yaml` and `ask()`, with Ollama only. Move both existing jobs onto it | No model name is written in a job file |
-| 7 | The fake fuel API, the first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command | One command gives Qwen a score |
-| 8 | Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10) | Those three tests pass |
-| 9 | Install Langfuse and record every call | A test run can be followed step by step |
-| 10 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
-| 11 | Triage and the investigator, with the fixed tools, the audit log and three starter skills (S01, S02, S05) | They score at least as well as the single prompt |
-| 12 | Freshness and row count checks, and the rest of the problems | All 15 problems run |
-| 13 | The verifier, then the fixer (S03, S08) | A tested fix is produced for B01 |
-| 14 | The GitHub App and protected `main`, then pull requests from the buddy | It opens a pull request, and can't merge it |
-| 15 | The scribe, incident memory (pgvector), and skills drafted after three incidents (S09) | A repeat failure brings up the earlier one |
-| 16 | The pull request checker | It comments on a rename before it is merged |
-| 17 | The people test, the README and the video | Ready to show |
+| 1 | **Done.** Project on GitHub, without `.env` or `airflow.cfg` | |
+| 2 | **Done.** The switchboard: `models.yaml` and `ask()`, with Ollama only | |
+| 3 | **Next.** The first five problems (B01, B04, B05, B08, H01), the scorer and the `eval` command. Add the fake fuel API for B04 and B05 | One command gives Qwen a score |
+| 4 | Redaction, limits, modes and the kill switch inside `ask()` (S04, S07, S10) | Those three tests pass |
+| 5 | Install Langfuse and record every call | A test run can be followed step by step |
+| 6 | Add Claude. **First step that needs API credits** | Qwen and Claude have scores side by side |
+| 7 | Triage and the investigator, with the fixed tools, the audit log and three starter skills (S01, S02, S05) | They score at least as well as the single prompt |
+| 8 | Freshness and row count checks, and the rest of the problems | All 15 problems run |
+| 9 | The verifier, then the fixer (S03, S08) | A tested fix is produced for B01 |
+| 10 | The GitHub App and protected `master`, then pull requests from the buddy | It opens a pull request, and can't merge it |
+| 11 | The scribe, incident memory (pgvector), and skills drafted after three incidents (S09) | A repeat failure brings up the earlier one |
+| 12 | The pull request checker | It comments on a rename before it is merged |
+| 13 | The people test, the README and the video | Ready to show |
 
-Steps 1 to 9 are free. Later ideas, such as Slack, tickets, other tools, a chat window and a public benchmark, come after step 17.
+**Parked, because they change the old jobs or setup.** Ask before starting any of them.
+
+| What to do | Needed before |
+|---|---|
+| Rerun `morning_summary` for the rename test, then fix the broken job ("Break and fix") | Live tests |
+| Ask about the quote check. Add table columns to the harvester's snapshot | Step 7, as the investigator compares columns with yesterday's |
+| Limit the Airflow port to this PC, change the default passwords, and give the buddy its own Postgres and Airflow logins (S06) | Step 7 for the read-only login. All of it before real data |
+| Unit tests for `follow_arrows` and `tables_in_log`, and GitHub Actions to run every test on each push | Step 10 |
+| Move the harvester and morning summary onto `ask()` | Step 6, so no AI call skips the limits |
+
+Steps 1 to 5 are free. Later ideas, such as Slack, tickets, other tools, a chat window and a public benchmark, come after step 13.
 
 ## Testing plan
 
@@ -397,7 +409,7 @@ roles:
   scribe:       {provider: ollama, model: qwen2.5:7b}
 ```
 
-In Python, everything goes through one function, `ask(role, prompt, reply_shape)`. It reads the settings and calls Ollama or Claude. Today the model name and address are written directly into `harvest_metadata.py` and `morning_summary.py`, so that has to change first.
+In Python, everything goes through one function, `ask(role, prompt, reply_shape)`, in `buddy/switchboard.py`. It reads the settings and calls Ollama. Claude isn't connected yet. The two old jobs still have the model name and address written into them, and will move onto `ask()` later.
 
 **2. A CLI.** That stands for command-line interface: a tool you type commands into, like `docker` or `git`. This is how the tests are run.
 
@@ -472,7 +484,7 @@ Risks are tracked against two public lists: the **OWASP Top 10 for LLM Applicati
 | Investigator | Answers from the fixed tools below | Call those tools, up to its limit | Write its own SQL, change anything, or reach the internet |
 | Fixer | The case file and the files involved | Return a proposed change as text | Hold a GitHub or database login, or run code |
 | Verifier (code) | The proposed change and test data | Start and delete throwaway containers | Reach real systems or real logins |
-| Pull request step (code) | A change that passed the verifier | Open a pull request on a `buddy/` branch | Merge, approve, or push to `main` |
+| Pull request step (code) | A change that passed the verifier | Open a pull request on a `buddy/` branch | Merge, approve, or push to `master` |
 | Scribe | The finished case file | Draft a note or a skill | Publish it without approval |
 
 **Fixed tools for the investigator.** Python runs the query, and the AI only picks the tool and a table name from the known list:
@@ -509,7 +521,7 @@ Letting it write its own read-only SQL would be more powerful, but it could then
 
 **GitHub**
 - The buddy uses its own GitHub App, installed on this one repo, so its pull requests are clearly not Nishanth's and he can approve them.
-- `main` is protected: a pull request, passing checks and one human approval are required.
+- `master` is protected: a pull request, passing checks and one human approval are required.
 - It can't change `.env`, `docker-compose.yaml`, `.github/`, its own prompts, its safety settings or the tests. Code checks the list of changed files.
 - A fix is limited to 3 files and 50 changed lines. Anything bigger goes to a human.
 - `gitleaks` looks for secrets in every pull request, and Dependabot watches for unsafe packages.
@@ -623,6 +635,15 @@ He asked for these to be worked into his data engineering projects. Point them o
 Python skills to practise: tests (start with `follow_arrows` and `tables_in_log`) and OOP (the agents would suit classes).
 
 ## Useful commands
+
+The new code. Run from the project folder, not from inside `buddy`, or Python says "No module named buddy".
+
+```powershell
+uv run pytest
+uv run python -m buddy ask "In one sentence, what does an Airflow DAG do?"
+```
+
+The old jobs:
 
 Run from the project folder.
 
