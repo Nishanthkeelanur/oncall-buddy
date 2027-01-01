@@ -94,12 +94,19 @@ class MissingKey(SwitchboardError):
     """There is no API key for a paid provider."""
 
 
+class NoSecondOpinion(SwitchboardError):
+    """This model cannot be asked to vary its answer, so asking twice proves nothing."""
+
+
 class ClaudeProvider(Provider):
     """Anthropic's Messages API. Paid, so every call is costed before it is made.
 
     The key comes from ANTHROPIC_API_KEY, which lives in .env. That file is not in git,
     and docker-compose hands it to the containers, so the same code works in both places.
     The key is never put in a message, so it cannot reach a prompt or a Langfuse trace.
+
+    These models take no seed, and temperature is deprecated for them, so Claude cannot be
+    asked for a second opinion at all. A seed is refused rather than quietly dropped.
     """
 
     free = False
@@ -114,14 +121,20 @@ class ClaudeProvider(Provider):
                 " containers, run 'docker compose up -d' so they pick it up."
             )
 
+        if seed is not None:
+            # Claude has no seed, and temperature is deprecated for these models, so there
+            # is no way to make it answer differently. Asking twice would give the same
+            # answer twice, and two answers that agree would prove nothing. Better to say
+            # so than to let a caller believe it got a second opinion.
+            raise NoSecondOpinion(
+                f"{model} can't be given a seed, so it can't offer a second opinion."
+                " Ask a local model twice instead, or ask Claude once and trust it."
+            )
+
         body = {
             "model": model,
             "max_tokens": self.settings["max_reply_tokens"],
             "messages": messages,
-            # Claude has no seed. Without one, temperature 0 is as repeatable as it gets;
-            # with one, the temperature is nudged so a second opinion can differ. That is
-            # weaker than Ollama's seed: two answers that agree prove a little less here.
-            "temperature": 0 if seed is None else 0.2,
         }
         if reply_shape:
             # Claude has no "answer in this shape" setting. A tool it is made to call does

@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from buddy import providers
-from buddy.providers import ClaudeProvider, MissingKey, ModelUnavailable
+from buddy.providers import ClaudeProvider, MissingKey, ModelUnavailable, NoSecondOpinion
 
 SETTINGS = {"timeout_seconds": 120, "max_reply_tokens": 2000}
 KEY = "sk-ant-api03-" + "A1b2C3d4" * 10
@@ -148,11 +148,19 @@ def test_claude_is_not_free_so_its_calls_are_costed(key):
     assert ClaudeProvider(SETTINGS).free is False
 
 
-@pytest.mark.parametrize("seed, temperature", [(None, 0), (7, 0.2)])
-def test_a_seed_asks_for_a_different_answer_even_though_claude_has_no_seed(key, anthropic, seed, temperature):
-    ClaudeProvider(SETTINGS).chat("claude-haiku-5-5", [{"role": "user", "content": "why?"}], None, seed=seed)
-    assert anthropic.sent["body"]["temperature"] == temperature
-    assert "seed" not in anthropic.sent["body"], "Claude has no seed; sending one would be an error"
+def test_no_temperature_is_sent_because_these_models_reject_it(key, anthropic):
+    """Anthropic answered 400 "`temperature` is deprecated for this model" on 1 January."""
+    ClaudeProvider(SETTINGS).chat("claude-haiku-5-5", [{"role": "user", "content": "why?"}], None)
+    assert "temperature" not in anthropic.sent["body"]
+    assert "seed" not in anthropic.sent["body"]
+
+
+def test_a_seed_is_refused_rather_than_quietly_dropped(key, anthropic):
+    """Claude cannot vary its answer, so a caller asking twice must not think it got two
+    opinions. Better a clear error than two identical answers that look like agreement."""
+    with pytest.raises(NoSecondOpinion, match="second opinion"):
+        ClaudeProvider(SETTINGS).chat("claude-haiku-5-5", [{"role": "user", "content": "why?"}], None, seed=7)
+    assert anthropic.sent == {}, "it spent money on a call it could not honour"
 
 
 def test_it_asks_anthropic_and_names_the_api_version(key, anthropic):

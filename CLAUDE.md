@@ -67,7 +67,7 @@ He cleared the two locked pytest folders from an elevated prompt that evening, s
 **Working**
 - **A pretend fuel price company:** four Airflow jobs loading into Postgres.
 - **The harvester and the morning summary,** described below. Both go through `ask()` with `qwen2.5:14b`, in the roles `lineage` and `summary`. With the kill switch on, the harvester skips and keeps the last snapshot, and the summary goes out without the AI lines.
-- **The arrow checks** (`buddy/arrows.py`): what the harvester does with the model's answers, kept out of the DAG so that pytest can import it without Airflow. `what_the_code_says` settles a job's reads and writes from the code alone; `find_problem` checks a quote only where Python cannot; `ask_again` gives the model one more go at a bad quote; `check_answers` puts one job's two reads together.
+- **The arrow checks** (`buddy/arrows.py`): what the harvester does with the model's answers, kept out of the DAG so that pytest can import it without Airflow. `what_the_code_says` settles a job's reads and writes from the code alone; `find_problem` checks a quote only where Python cannot; `ask_again` gives a model one more go at a bad quote, and takes the role, so it serves both Qwen's free retry and Claude's paid last rung; `check_answers` puts one job's two reads together.
 - **The switchboard** (`buddy/switchboard.py`): every AI call goes through `ask()`. It looks up the role's model in `buddy/models.yaml`, checks the reply, and retries once. Ollama only so far. To add Claude, write a `ClaudeProvider` in `buddy/providers.py`. Pass a `seed` to get a second opinion.
 - **Redaction** (`buddy/redact.py`): takes passwords, keys, emails and phone numbers out of every prompt, and sends nothing if that breaks. It uses the values in `.env` plus patterns. It can't read the Airflow connections, and it skips secrets under 8 characters unless they are labelled, such as `password=`.
 - **Limits, modes and the kill switch** (`buddy/safety.py`, settings in `buddy/safety.yaml`): checked before every AI call, including retries. Every call needs an incident ID from `new_incident()`. Each call is booked at its highest possible cost first, then corrected. If anything can't be read, the answer is no. Actions such as opening a pull request must call `require()` first. Tried with the real Qwen.
@@ -75,9 +75,10 @@ He cleared the two locked pytest folders from an elevated prompt that evening, s
 - **Rules** (`buddy/rules.py`): if a missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model decides.
 - **The fuel API** (`fuel_api/app.py`): a small service with a switch for working, wrong key, down, slow, empty and bad data. `dags/load_api_prices.py` loads from it, and `fuel_api/drill.py` runs that job in every mode. It has no schedule and no `fuelco` tag, so the harvester and summary ignore it.
 - **The test set** (`evals/`): 11 cases, a scorer, and the `eval`, `compare` and `why` commands. B01, B04, B05, B07, B10, H01 and R01 use real logs. B08, B12, R02 and R03 are handwritten. The drills on 1 January also left a real timeout log for B06, which is held back.
-- **215 unit tests.** They use stand-ins, so they need no AI. 35 cover `buddy/arrows.py`, and 39 more
+- **242 unit tests.** They use stand-ins, so they need no AI. 35 cover `buddy/arrows.py`, and 39 more
   score the checks against real recorded answers (`tests/fixtures/lineage_answers.json`), so a change
-  to them is measured in under a second instead of by a two-minute harvester run.
+  to them is measured in under a second instead of by a two-minute harvester run. 22 cover the Claude
+  provider, mostly that the key stays out of bodies, errors and traces. None of them calls Anthropic.
 
 **What the evals have shown so far**
 
@@ -692,6 +693,15 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
   was made by this project's normal runs. He deleted both from an elevated prompt that evening and
   pytest remade them: 215 passed. If it ever comes back, `uv run pytest --basetemp=<writable folder>`
   is the way round it.
+- **Anthropic's newer models reject `temperature`.** The first real Claude call, on 1 January,
+  came back `400 "`temperature` is deprecated for this model."` from `claude-haiku-5-5`. It is not
+  sent any more. Because these models take no seed either, Claude cannot be asked to vary its
+  answer at all, so it cannot give a second opinion. A seed is now refused with `NoSecondOpinion`
+  rather than dropped, because two identical answers would otherwise look like agreement.
+- **A call that fails still shows a cost in the ledger.** The 400 above is recorded at $0.0010134,
+  which is the amount reserved before the call, not what Anthropic charged, which was nothing. The
+  limit therefore over-counts rather than under-counts, which is the safe direction, but the usage
+  figures read high after a failure. Not changed.
 - **A test can pass because the code it checks never runs.** Python now settles nearly every arrow,
   so the quote rules were dead code in the first version of that scoring test: breaking them on
   purpose changed nothing. It now also scores with Python switched off, which catches it.
