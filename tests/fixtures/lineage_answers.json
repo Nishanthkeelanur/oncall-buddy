@@ -1,0 +1,425 @@
+{
+  "what": "Real qwen2.5:14b answers recorded in Langfuse on 1 January 2027, for three harvester runs. Each job was read twice. Kept so the arrow checks can be scored without Ollama: see tests/test_arrow_scoring.py.",
+  "runs": [
+    {
+      "run": "2027-01-01T21:03",
+      "jobs": [
+        {
+          "job_id": "build_daily_averages",
+          "code": "\n\n\n\n\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\n\n@dag(\n    dag_id=\"build_daily_averages\",\n    schedule=\"0 2 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef build_daily_averages():\n    @task\n    def build_averages() -> None:\n\n        PostgresHook(postgres_conn_id=\"fuelco\").run(\n            [\n                \"\"\"\n                CREATE TABLE IF NOT EXISTS daily_averages (\n                    price_date      DATE          NOT NULL,\n                    station_id      INTEGER       NOT NULL,\n                    fuel_type       TEXT          NOT NULL,\n                    avg_price_pence NUMERIC(6, 1) NOT NULL,\n                    PRIMARY KEY (price_date, station_id, fuel_type)\n                )\n                \"\"\",\n                \"\"\"\n                INSERT INTO daily_averages\n                    (price_date, station_id, fuel_type, avg_price_pence)\n                SELECT loaded_at::date, station_id, fuel_type, AVG(price_pence)\n                FROM raw_prices\n                WHERE loaded_at::date >= CURRENT_DATE - 1\n                GROUP BY loaded_at::date, station_id, fuel_type\n                ON CONFLICT (price_date, station_id, fuel_type)\n                DO UPDATE SET avg_price_pence = EXCLUDED.avg_price_pence\n                \"\"\",\n            ]\n        )\n\n    @task\n    def build_view() -> None:\n\n        PostgresHook(postgres_conn_id=\"fuelco\").run(\n            \"\"\"\n            CREATE OR REPLACE VIEW cheapest_by_region AS\n            SELECT DISTINCT ON (s.region, d.fuel_type)\n                s.region,\n                d.fuel_type,\n                s.station_name,\n                d.avg_price_pence,\n                d.price_date\n            FROM daily_averages d\n            JOIN stations s ON s.station_id = d.station_id\n            WHERE d.price_date = (SELECT MAX(price_date) FROM daily_averages)\n            ORDER BY s.region, d.fuel_type, d.avg_price_pence\n            \"\"\"\n        )\n\n    build_averages() >> build_view()\n\n\nbuild_daily_averages()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "raw_prices",
+                "evidence": "FROM raw_prices"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE TABLE IF NOT EXISTS daily_averages"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE OR REPLACE VIEW cheapest_by_region AS SELECT DISTINCT ON (s.region, d.fuel_type)"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "raw_prices",
+                "evidence": "FROM raw_prices"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE TABLE IF NOT EXISTS daily_averages"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE OR REPLACE VIEW cheapest_by_region AS SELECT DISTINCT ON (s.region, d.fuel_type)"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "export_price_report",
+          "code": "\n\n\n\n\nimport csv\nfrom datetime import datetime, timezone\nfrom pathlib import Path\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\n# The logs folder is shared with the PC, so the report shows up there too.\nREPORT_PATH = Path(\"[REDACTED]/logs/reports/cheapest_by_region.csv\")\nCOLUMNS = [\"region\", \"fuel_type\", \"station_name\", \"avg_price_pence\", \"price_date\"]\n\n\n@dag(\n    dag_id=\"export_price_report\",\n    schedule=\"0 6 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef export_price_report():\n    @task\n    def write_report() -> None:\n        rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(\n            f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\"\n        )\n        REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)\n        with REPORT_PATH.open(\"w\", newline=\"\") as f:\n            writer = csv.writer(f)\n            writer.writerow(COLUMNS)\n            writer.writerows(rows)\n        print(f\"Wrote {len(rows)} rows to {REPORT_PATH}\")\n\n    write_report()\n\n\nexport_price_report()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "cheapest_by_region",
+                "evidence": "rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\")"
+              },
+              {
+                "action": "writes",
+                "name": "[REDACTED]/logs/reports/cheapest_by_region.csv",
+                "evidence": "with REPORT_PATH.open(\"w\", newline=\"\") as f:"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "cheapest_by_region",
+                "evidence": "rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\")"
+              },
+              {
+                "action": "writes",
+                "name": "[REDACTED]/logs/reports/cheapest_by_region.csv",
+                "evidence": "with REPORT_PATH.open(\"w\", newline=\"\") as f:"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "load_fuel_prices",
+          "code": "\n\n\n\n\nimport random\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\nFUEL_BASE_PRICES = {\"E10\": 135.0, \"B7\": 142.0}  # pence per litre\nSTATION_COUNT = 20\n\n\n@dag(\n    dag_id=\"load_fuel_prices\",\n    schedule=\"@hourly\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,  # don't run every missed hour since the start date\n    tags=[\"fuelco\"],\n)\ndef load_fuel_prices():\n    @task\n    def fetch_prices() -> list[dict]:\n\n        return [\n            {\n                \"station_id\": station_id,\n                \"fuel_type\": fuel_type,\n                \"price_pence\": round(base + random.uniform(-5, 5), 1),\n            }\n            for station_id in range(1, STATION_COUNT + 1)\n            for fuel_type, base in FUEL_BASE_PRICES.items()\n        ]\n\n    @task\n    def save_prices(prices: list[dict]) -> None:\n\n        hook = PostgresHook(postgres_conn_id=\"fuelco\")\n        hook.run(\n            \"\"\"\n            CREATE TABLE IF NOT EXISTS raw_prices (\n                station_id  INTEGER       NOT NULL,\n                fuel_type   TEXT          NOT NULL,\n                price_pence NUMERIC(6, 1) NOT NULL,\n                loaded_at   TIMESTAMPTZ   NOT NULL\n            )\n            \"\"\"\n        )\n        loaded_at = datetime.now(timezone.utc)\n        hook.insert_rows(\n            table=\"raw_prices\",\n            rows=[\n                (p[\"station_id\"], p[\"fuel_type\"], p[\"price_pence\"], loaded_at)\n                for p in prices\n            ],\n            target_fields=[\"station_id\", \"fuel_type\", \"price_pence\", \"loaded_at\"],\n        )\n        print(f\"Saved {len(prices)} prices to raw_prices\")\n\n    save_prices(fetch_prices())\n\n\nload_fuel_prices()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "Not specified (the code does not read from any existing table or file)",
+                "evidence": "None"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.run(\"\"\"CREATE TABLE IF NOT EXISTS raw_prices (\\n    station_id  INTEGER       NOT NULL,\\n    fuel_type   TEXT          NOT NULL,\\n    price_pence NUMERIC(6, 1) NOT NULL,\\n    loaded_at   TIMESTAMPTZ   NOT NULL\\n)\"\"\")"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.insert_rows(table=\"raw_prices\", rows=[(p[\\\"station_id\\\"], p[\\\"fuel_type\\\"], p[\\\"price_pence\\\"], loaded_at) for p in prices], target_fields=[\\\"station_id\\\", \\\"fuel_type\\\", \\\"price_pence\\\", \\\"loaded_at\\\"])"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "Not specified (the code does not read from any existing table, view or file)",
+                "evidence": "None"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.run(\"\"\"CREATE TABLE IF NOT EXISTS raw_prices (\\n    station_id  INTEGER       NOT NULL,\\n    fuel_type   TEXT          NOT NULL,\\n    price_pence NUMERIC(6, 1) NOT NULL,\\n    loaded_at   TIMESTAMPTZ   NOT NULL\\n)\"\"\")"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "load_stations",
+          "code": "\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\nREGIONS = [\"South West\", \"London\", \"Midlands\", \"North West\", \"Scotland\"]\nSTATION_COUNT = 20  # matches load_fuel_prices\n\n\n@dag(\n    dag_id=\"load_stations\",\n    schedule=\"0 1 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef load_stations():\n    @task\n    def save_stations() -> None:\n        hook = PostgresHook(postgres_conn_id=\"fuelco\")\n        hook.run(\n            \"\"\"\n            CREATE TABLE IF NOT EXISTS stations (\n                station_id   INTEGER PRIMARY KEY,\n                station_name TEXT NOT NULL,\n                region       TEXT NOT NULL\n            )\n            \"\"\"\n        )\n        hook.insert_rows(\n            table=\"stations\",\n            rows=[\n                (i, f\"Station {i}\", REGIONS[i % len(REGIONS)])\n                for i in range(1, STATION_COUNT + 1)\n            ],\n            target_fields=[\"station_id\", \"station_name\", \"region\"],\n            replace=True,  # update existing stations instead of failing\n            replace_index=\"station_id\",\n        )\n        print(f\"Saved {STATION_COUNT} stations\")\n\n    save_stations()\n\n\nload_stations()",
+          "reads": [
+            [
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "CREATE TABLE IF NOT EXISTS stations ("
+              },
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "hook.insert_rows(table=\"stations\","
+              }
+            ],
+            [
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "CREATE TABLE IF NOT EXISTS stations ("
+              },
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "hook.insert_rows(table=\"stations\","
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "run": "2027-01-01T21:29",
+      "jobs": [
+        {
+          "job_id": "build_daily_averages",
+          "code": "\n\n\n\n\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\n\n@dag(\n    dag_id=\"build_daily_averages\",\n    schedule=\"0 2 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef build_daily_averages():\n    @task\n    def build_averages() -> None:\n\n        PostgresHook(postgres_conn_id=\"fuelco\").run(\n            [\n                \"\"\"\n                CREATE TABLE IF NOT EXISTS daily_averages (\n                    price_date      DATE          NOT NULL,\n                    station_id      INTEGER       NOT NULL,\n                    fuel_type       TEXT          NOT NULL,\n                    avg_price_pence NUMERIC(6, 1) NOT NULL,\n                    PRIMARY KEY (price_date, station_id, fuel_type)\n                )\n                \"\"\",\n                \"\"\"\n                INSERT INTO daily_averages\n                    (price_date, station_id, fuel_type, avg_price_pence)\n                SELECT loaded_at::date, station_id, fuel_type, AVG(price_pence)\n                FROM raw_prices\n                WHERE loaded_at::date >= CURRENT_DATE - 1\n                GROUP BY loaded_at::date, station_id, fuel_type\n                ON CONFLICT (price_date, station_id, fuel_type)\n                DO UPDATE SET avg_price_pence = EXCLUDED.avg_price_pence\n                \"\"\",\n            ]\n        )\n\n    @task\n    def build_view() -> None:\n\n        PostgresHook(postgres_conn_id=\"fuelco\").run(\n            \"\"\"\n            CREATE OR REPLACE VIEW cheapest_by_region AS\n            SELECT DISTINCT ON (s.region, d.fuel_type)\n                s.region,\n                d.fuel_type,\n                s.station_name,\n                d.avg_price_pence,\n                d.price_date\n            FROM daily_averages d\n            JOIN stations s ON s.station_id = d.station_id\n            WHERE d.price_date = (SELECT MAX(price_date) FROM daily_averages)\n            ORDER BY s.region, d.fuel_type, d.avg_price_pence\n            \"\"\"\n        )\n\n    build_averages() >> build_view()\n\n\nbuild_daily_averages()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "raw_prices",
+                "evidence": "FROM raw_prices"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE TABLE IF NOT EXISTS daily_averages"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE OR REPLACE VIEW cheapest_by_region AS SELECT DISTINCT ON (s.region, d.fuel_type)"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "raw_prices",
+                "evidence": "FROM raw_prices"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE TABLE IF NOT EXISTS daily_averages"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE OR REPLACE VIEW cheapest_by_region AS SELECT DISTINCT ON (s.region, d.fuel_type)"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "export_price_report",
+          "code": "\n\n\n\n\nimport csv\nfrom datetime import datetime, timezone\nfrom pathlib import Path\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\n# The logs folder is shared with the PC, so the report shows up there too.\nREPORT_PATH = Path(\"[REDACTED]/logs/reports/cheapest_by_region.csv\")\nCOLUMNS = [\"region\", \"fuel_type\", \"station_name\", \"avg_price_pence\", \"price_date\"]\n\n\n@dag(\n    dag_id=\"export_price_report\",\n    schedule=\"0 6 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef export_price_report():\n    @task\n    def write_report() -> None:\n        rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(\n            f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\"\n        )\n        REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)\n        with REPORT_PATH.open(\"w\", newline=\"\") as f:\n            writer = csv.writer(f)\n            writer.writerow(COLUMNS)\n            writer.writerows(rows)\n        print(f\"Wrote {len(rows)} rows to {REPORT_PATH}\")\n\n    write_report()\n\n\nexport_price_report()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "cheapest_by_region",
+                "evidence": "rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\")"
+              },
+              {
+                "action": "writes",
+                "name": "[REDACTED]/logs/reports/cheapest_by_region.csv",
+                "evidence": "with REPORT_PATH.open(\"w\", newline=\"\") as f:"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "cheapest_by_region",
+                "evidence": "rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\")"
+              },
+              {
+                "action": "writes",
+                "name": "[REDACTED]/logs/reports/cheapest_by_region.csv",
+                "evidence": "with REPORT_PATH.open(\"w\", newline=\"\") as f:"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "load_fuel_prices",
+          "code": "\n\n\n\n\nimport random\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\nFUEL_BASE_PRICES = {\"E10\": 135.0, \"B7\": 142.0}  # pence per litre\nSTATION_COUNT = 20\n\n\n@dag(\n    dag_id=\"load_fuel_prices\",\n    schedule=\"@hourly\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,  # don't run every missed hour since the start date\n    tags=[\"fuelco\"],\n)\ndef load_fuel_prices():\n    @task\n    def fetch_prices() -> list[dict]:\n\n        return [\n            {\n                \"station_id\": station_id,\n                \"fuel_type\": fuel_type,\n                \"price_pence\": round(base + random.uniform(-5, 5), 1),\n            }\n            for station_id in range(1, STATION_COUNT + 1)\n            for fuel_type, base in FUEL_BASE_PRICES.items()\n        ]\n\n    @task\n    def save_prices(prices: list[dict]) -> None:\n\n        hook = PostgresHook(postgres_conn_id=\"fuelco\")\n        hook.run(\n            \"\"\"\n            CREATE TABLE IF NOT EXISTS raw_prices (\n                station_id  INTEGER       NOT NULL,\n                fuel_type   TEXT          NOT NULL,\n                price_pence NUMERIC(6, 1) NOT NULL,\n                loaded_at   TIMESTAMPTZ   NOT NULL\n            )\n            \"\"\"\n        )\n        loaded_at = datetime.now(timezone.utc)\n        hook.insert_rows(\n            table=\"raw_prices\",\n            rows=[\n                (p[\"station_id\"], p[\"fuel_type\"], p[\"price_pence\"], loaded_at)\n                for p in prices\n            ],\n            target_fields=[\"station_id\", \"fuel_type\", \"price_pence\", \"loaded_at\"],\n        )\n        print(f\"Saved {len(prices)} prices to raw_prices\")\n\n    save_prices(fetch_prices())\n\n\nload_fuel_prices()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "Not specified (the code does not read from any existing table or file)",
+                "evidence": "None"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.run(\"\"\"CREATE TABLE IF NOT EXISTS raw_prices (\\n    station_id  INTEGER       NOT NULL,\\n    fuel_type   TEXT          NOT NULL,\\n    price_pence NUMERIC(6, 1) NOT NULL,\\n    loaded_at   TIMESTAMPTZ   NOT NULL\\n)\"\"\")"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.insert_rows(table=\"raw_prices\", rows=[(p[\\\"station_id\\\"], p[\\\"fuel_type\\\"], p[\\\"price_pence\\\"], loaded_at) for p in prices], target_fields=[\\\"station_id\\\", \\\"fuel_type\\\", \\\"price_pence\\\", \\\"loaded_at\\\"])"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "Not specified (the code does not read from any existing table, view or file)",
+                "evidence": "None"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.run(\"\"\"CREATE TABLE IF NOT EXISTS raw_prices (\\n    station_id  INTEGER       NOT NULL,\\n    fuel_type   TEXT          NOT NULL,\\n    price_pence NUMERIC(6, 1) NOT NULL,\\n    loaded_at   TIMESTAMPTZ   NOT NULL\\n)\"\"\")"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "load_stations",
+          "code": "\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\nREGIONS = [\"South West\", \"London\", \"Midlands\", \"North West\", \"Scotland\"]\nSTATION_COUNT = 20  # matches load_fuel_prices\n\n\n@dag(\n    dag_id=\"load_stations\",\n    schedule=\"0 1 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef load_stations():\n    @task\n    def save_stations() -> None:\n        hook = PostgresHook(postgres_conn_id=\"fuelco\")\n        hook.run(\n            \"\"\"\n            CREATE TABLE IF NOT EXISTS stations (\n                station_id   INTEGER PRIMARY KEY,\n                station_name TEXT NOT NULL,\n                region       TEXT NOT NULL\n            )\n            \"\"\"\n        )\n        hook.insert_rows(\n            table=\"stations\",\n            rows=[\n                (i, f\"Station {i}\", REGIONS[i % len(REGIONS)])\n                for i in range(1, STATION_COUNT + 1)\n            ],\n            target_fields=[\"station_id\", \"station_name\", \"region\"],\n            replace=True,  # update existing stations instead of failing\n            replace_index=\"station_id\",\n        )\n        print(f\"Saved {STATION_COUNT} stations\")\n\n    save_stations()\n\n\nload_stations()",
+          "reads": [
+            [
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "CREATE TABLE IF NOT EXISTS stations ("
+              },
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "hook.insert_rows(table=\"stations\","
+              }
+            ],
+            [
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "CREATE TABLE IF NOT EXISTS stations ("
+              },
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "hook.insert_rows(table=\"stations\","
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "run": "2027-01-01T21:35",
+      "jobs": [
+        {
+          "job_id": "build_daily_averages",
+          "code": "\n\n\n\n\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\n\n@dag(\n    dag_id=\"build_daily_averages\",\n    schedule=\"0 2 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef build_daily_averages():\n    @task\n    def build_averages() -> None:\n\n        PostgresHook(postgres_conn_id=\"fuelco\").run(\n            [\n                \"\"\"\n                CREATE TABLE IF NOT EXISTS daily_averages (\n                    price_date      DATE          NOT NULL,\n                    station_id      INTEGER       NOT NULL,\n                    fuel_type       TEXT          NOT NULL,\n                    avg_price_pence NUMERIC(6, 1) NOT NULL,\n                    PRIMARY KEY (price_date, station_id, fuel_type)\n                )\n                \"\"\",\n                \"\"\"\n                INSERT INTO daily_averages\n                    (price_date, station_id, fuel_type, avg_price_pence)\n                SELECT loaded_at::date, station_id, fuel_type, AVG(price_pence)\n                FROM raw_prices\n                WHERE loaded_at::date >= CURRENT_DATE - 1\n                GROUP BY loaded_at::date, station_id, fuel_type\n                ON CONFLICT (price_date, station_id, fuel_type)\n                DO UPDATE SET avg_price_pence = EXCLUDED.avg_price_pence\n                \"\"\",\n            ]\n        )\n\n    @task\n    def build_view() -> None:\n\n        PostgresHook(postgres_conn_id=\"fuelco\").run(\n            \"\"\"\n            CREATE OR REPLACE VIEW cheapest_by_region AS\n            SELECT DISTINCT ON (s.region, d.fuel_type)\n                s.region,\n                d.fuel_type,\n                s.station_name,\n                d.avg_price_pence,\n                d.price_date\n            FROM daily_averages d\n            JOIN stations s ON s.station_id = d.station_id\n            WHERE d.price_date = (SELECT MAX(price_date) FROM daily_averages)\n            ORDER BY s.region, d.fuel_type, d.avg_price_pence\n            \"\"\"\n        )\n\n    build_averages() >> build_view()\n\n\nbuild_daily_averages()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "raw_prices",
+                "evidence": "FROM raw_prices"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE TABLE IF NOT EXISTS daily_averages"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE OR REPLACE VIEW cheapest_by_region AS SELECT DISTINCT ON (s.region, d.fuel_type)"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "raw_prices",
+                "evidence": "FROM raw_prices"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE TABLE IF NOT EXISTS daily_averages"
+              },
+              {
+                "action": "writes",
+                "name": "daily_averages",
+                "evidence": "CREATE OR REPLACE VIEW cheapest_by_region AS SELECT DISTINCT ON (s.region, d.fuel_type)"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "export_price_report",
+          "code": "\n\n\n\n\nimport csv\nfrom datetime import datetime, timezone\nfrom pathlib import Path\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\n# The logs folder is shared with the PC, so the report shows up there too.\nREPORT_PATH = Path(\"[REDACTED]/logs/reports/cheapest_by_region.csv\")\nCOLUMNS = [\"region\", \"fuel_type\", \"station_name\", \"avg_price_pence\", \"price_date\"]\n\n\n@dag(\n    dag_id=\"export_price_report\",\n    schedule=\"0 6 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef export_price_report():\n    @task\n    def write_report() -> None:\n        rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(\n            f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\"\n        )\n        REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)\n        with REPORT_PATH.open(\"w\", newline=\"\") as f:\n            writer = csv.writer(f)\n            writer.writerow(COLUMNS)\n            writer.writerows(rows)\n        print(f\"Wrote {len(rows)} rows to {REPORT_PATH}\")\n\n    write_report()\n\n\nexport_price_report()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "cheapest_by_region",
+                "evidence": "rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\")"
+              },
+              {
+                "action": "writes",
+                "name": "[REDACTED]/logs/reports/cheapest_by_region.csv",
+                "evidence": "with REPORT_PATH.open(\"w\", newline=\"\") as f:"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "cheapest_by_region",
+                "evidence": "rows = PostgresHook(postgres_conn_id=\"fuelco\").get_records(f\"SELECT {', '.join(COLUMNS)} FROM cheapest_by_region\")"
+              },
+              {
+                "action": "writes",
+                "name": "[REDACTED]/logs/reports/cheapest_by_region.csv",
+                "evidence": "with REPORT_PATH.open(\"w\", newline=\"\") as f:"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "load_fuel_prices",
+          "code": "\n\n\n\n\nimport random\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\nFUEL_BASE_PRICES = {\"E10\": 135.0, \"B7\": 142.0}  # pence per litre\nSTATION_COUNT = 20\n\n\n@dag(\n    dag_id=\"load_fuel_prices\",\n    schedule=\"@hourly\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,  # don't run every missed hour since the start date\n    tags=[\"fuelco\"],\n)\ndef load_fuel_prices():\n    @task\n    def fetch_prices() -> list[dict]:\n\n        return [\n            {\n                \"station_id\": station_id,\n                \"fuel_type\": fuel_type,\n                \"price_pence\": round(base + random.uniform(-5, 5), 1),\n            }\n            for station_id in range(1, STATION_COUNT + 1)\n            for fuel_type, base in FUEL_BASE_PRICES.items()\n        ]\n\n    @task\n    def save_prices(prices: list[dict]) -> None:\n\n        hook = PostgresHook(postgres_conn_id=\"fuelco\")\n        hook.run(\n            \"\"\"\n            CREATE TABLE IF NOT EXISTS raw_prices (\n                station_id  INTEGER       NOT NULL,\n                fuel_type   TEXT          NOT NULL,\n                price_pence NUMERIC(6, 1) NOT NULL,\n                loaded_at   TIMESTAMPTZ   NOT NULL\n            )\n            \"\"\"\n        )\n        loaded_at = datetime.now(timezone.utc)\n        hook.insert_rows(\n            table=\"raw_prices\",\n            rows=[\n                (p[\"station_id\"], p[\"fuel_type\"], p[\"price_pence\"], loaded_at)\n                for p in prices\n            ],\n            target_fields=[\"station_id\", \"fuel_type\", \"price_pence\", \"loaded_at\"],\n        )\n        print(f\"Saved {len(prices)} prices to raw_prices\")\n\n    save_prices(fetch_prices())\n\n\nload_fuel_prices()",
+          "reads": [
+            [
+              {
+                "action": "reads",
+                "name": "Not specified (the code does not read from any existing table or file)",
+                "evidence": "None"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.run(\"\"\"CREATE TABLE IF NOT EXISTS raw_prices (\\n    station_id  INTEGER       NOT NULL,\\n    fuel_type   TEXT          NOT NULL,\\n    price_pence NUMERIC(6, 1) NOT NULL,\\n    loaded_at   TIMESTAMPTZ   NOT NULL\\n)\"\"\")"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.insert_rows(table=\"raw_prices\", rows=[(p[\\\"station_id\\\"], p[\\\"fuel_type\\\"], p[\\\"price_pence\\\"], loaded_at) for p in prices], target_fields=[\\\"station_id\\\", \\\"fuel_type\\\", \\\"price_pence\\\", \\\"loaded_at\\\"])"
+              }
+            ],
+            [
+              {
+                "action": "reads",
+                "name": "Not specified (the code does not read from any existing table, view or file)",
+                "evidence": "None"
+              },
+              {
+                "action": "writes",
+                "name": "raw_prices",
+                "evidence": "hook.run(\"\"\"CREATE TABLE IF NOT EXISTS raw_prices (\\n    station_id  INTEGER       NOT NULL,\\n    fuel_type   TEXT          NOT NULL,\\n    price_pence NUMERIC(6, 1) NOT NULL,\\n    loaded_at   TIMESTAMPTZ   NOT NULL\\n)\"\"\")"
+              }
+            ]
+          ]
+        },
+        {
+          "job_id": "load_stations",
+          "code": "\nfrom datetime import datetime, timezone\n\nfrom airflow.providers.postgres.hooks.postgres import PostgresHook\nfrom airflow.sdk import dag, task\n\nREGIONS = [\"South West\", \"London\", \"Midlands\", \"North West\", \"Scotland\"]\nSTATION_COUNT = 20  # matches load_fuel_prices\n\n\n@dag(\n    dag_id=\"load_stations\",\n    schedule=\"0 1 * * *\",\n    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),\n    catchup=False,\n    tags=[\"fuelco\"],\n)\ndef load_stations():\n    @task\n    def save_stations() -> None:\n        hook = PostgresHook(postgres_conn_id=\"fuelco\")\n        hook.run(\n            \"\"\"\n            CREATE TABLE IF NOT EXISTS stations (\n                station_id   INTEGER PRIMARY KEY,\n                station_name TEXT NOT NULL,\n                region       TEXT NOT NULL\n            )\n            \"\"\"\n        )\n        hook.insert_rows(\n            table=\"stations\",\n            rows=[\n                (i, f\"Station {i}\", REGIONS[i % len(REGIONS)])\n                for i in range(1, STATION_COUNT + 1)\n            ],\n            target_fields=[\"station_id\", \"station_name\", \"region\"],\n            replace=True,  # update existing stations instead of failing\n            replace_index=\"station_id\",\n        )\n        print(f\"Saved {STATION_COUNT} stations\")\n\n    save_stations()\n\n\nload_stations()",
+          "reads": [
+            [
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "CREATE TABLE IF NOT EXISTS stations ( station_id INTEGER PRIMARY KEY, station_name TEXT NOT NULL, region TEXT NOT NULL )"
+              },
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "hook.insert_rows( table=\"stations\", rows=[ (i, f\"Station {i}\", REGIONS[i % len(REGIONS)]) for i in range(1, STATION_COUNT + 1) ], target_fields=[\"station_id\", \"station_name\", \"region\"], replace=True, replace_index=\"station_id\", )"
+              }
+            ],
+            [
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "CREATE TABLE IF NOT EXISTS stations ("
+              },
+              {
+                "action": "writes",
+                "name": "stations",
+                "evidence": "hook.insert_rows(table=\"stations\","
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

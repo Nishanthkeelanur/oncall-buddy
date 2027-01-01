@@ -69,7 +69,9 @@ switchboard move now runs on his PC. It is **still not committed**. What is left
 - **Rules** (`buddy/rules.py`): if a missing column or table was there yesterday, Python sets the type to `schema_change`. If no table ever had it and only today's code uses it, `bad_code`. Otherwise the model decides.
 - **The fuel API** (`fuel_api/app.py`): a small service with a switch for working, wrong key, down, slow, empty and bad data. `dags/load_api_prices.py` loads from it, and `fuel_api/drill.py` runs that job in every mode. It has no schedule and no `fuelco` tag, so the harvester and summary ignore it.
 - **The test set** (`evals/`): 11 cases, a scorer, and the `eval`, `compare` and `why` commands. B01, B04, B05, B07, B10, H01 and R01 use real logs. B08, B12, R02 and R03 are handwritten. The drills on 1 January also left a real timeout log for B06, which is held back.
-- **176 unit tests.** They use stand-ins, so they need no AI. 35 of them cover `buddy/arrows.py`.
+- **215 unit tests.** They use stand-ins, so they need no AI. 35 cover `buddy/arrows.py`, and 39 more
+  score the checks against real recorded answers (`tests/fixtures/lineage_answers.json`), so a change
+  to them is measured in under a second instead of by a two-minute harvester run.
 
 **What the evals have shown so far**
 
@@ -673,6 +675,14 @@ Fine for a pretend company on one PC. Fix them before using real data, and befor
 - Don't import one job file from another. Airflow would register the job twice. Shared code needs its own module.
 - Inside a container, `localhost` is the container. Use `host.docker.internal` to reach the PC.
 - Qwen reads code well, but copies lines badly. Don't build checks that rely on exact quotes.
+- **Score a change to the checks offline, not with a live run.** Every `lineage` call is in
+  Langfuse, so the answers can be replayed. Three runs are saved in
+  `tests/fixtures/lineage_answers.json`. A lot of 1 January went on two-minute reruns that this
+  would have answered in under a second. To refresh it, read the `lineage` calls from ClickHouse
+  (`events_full`, not the old `traces` table) and rebuild the same shape.
+- **A test can pass because the code it checks never runs.** Python now settles nearly every arrow,
+  so the quote rules were dead code in the first version of that scoring test: breaking them on
+  purpose changed nothing. It now also scores with Python switched off, which catches it.
 - Docstrings are hidden from Qwen, because some of them list the tables and would give away the answer.
 - Changes can be tested without his PC: install `apache-airflow==3.4.1` with the Postgres provider in a virtual environment, use a local Postgres, and stand in for Ollama with a small fake server. That tests everything except the quality of the AI's answers, which only a run on his PC can show.
 
@@ -698,6 +708,7 @@ The new code. Run from the project folder, not from inside `buddy`, or Python sa
 
 ```powershell
 uv run pytest
+uv run pytest tests/test_arrow_scoring.py   # score the arrow checks, no Ollama needed
 uv run python -m buddy ask "In one sentence, what does an Airflow DAG do?"
 uv run python -m buddy eval              # all cases, twice each
 uv run python -m buddy eval --case B01   # one case
