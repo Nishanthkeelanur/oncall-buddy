@@ -144,7 +144,7 @@ def test_why_asks_about_the_wrong_type(monkeypatch, results, capsys):
 
 
 def test_an_unusable_answer_counts_as_wrong(monkeypatch, results):
-    def fail(case, model):
+    def fail(case, model, **kwargs):
         raise BadReply("nonsense")
 
     monkeypatch.setattr(evals, "diagnose", fail)

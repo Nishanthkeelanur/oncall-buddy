@@ -73,14 +73,16 @@ REPLY_SHAPE = {
 }
 
 
-def diagnose(case: dict, model: str | None = None, incident: str | None = None) -> Reply:
+def diagnose(case: dict, model: str | None = None, incident: str | None = None,
+             provider: str | None = None) -> Reply:
     """Ask the model what is wrong with one run.
 
     If a rule is certain of the type, it replaces the model's choice. The model's
     own choice is kept as "model_type", so the two can be scored separately.
     """
     incident = incident or new_incident(case["job_id"])
-    reply = ask("diagnosis", build_prompt(case), REPLY_SHAPE, model, incident=incident)
+    reply = ask("diagnosis", build_prompt(case), REPLY_SHAPE, model, incident=incident,
+                provider=provider)
     model_type, rule_type = reply.answer["type"], known_type(case)
     reply.answer = {
         **reply.answer,

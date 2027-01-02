@@ -80,7 +80,7 @@ def score(diagnosis: dict, answer: dict, evidence: str) -> dict[str, bool]:
 
 
 def run(repeats: int, only: str | None = None, model: str | None = None,
-        approach: str = "single") -> list[dict]:
+        approach: str = "single", provider: str | None = None) -> list[dict]:
     """Run the cases, print each result, and add a row for each to results.csv."""
     if approach not in APPROACHES:
         raise SystemExit(f"Approach must be one of: {', '.join(APPROACHES)}.")
@@ -106,7 +106,7 @@ def run(repeats: int, only: str | None = None, model: str | None = None,
                 with labels(
                     test_run=test_run, case=case_id, repeat=str(repeat), commit=commit, prompt_version=PROMPT_VERSION
                 ):
-                    result = run_one(case, answers[case_id], model, approach)
+                    result = run_one(case, answers[case_id], model, approach, provider)
                 row = {
                     "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "commit": commit,
@@ -161,11 +161,12 @@ def case_hash(case: dict, answer: dict) -> str:
     return hashlib.sha256(json.dumps([case, answer], sort_keys=True).encode()).hexdigest()[:8]
 
 
-def run_one(case: dict, answer: dict, model: str | None, approach: str = "single") -> dict:
+def run_one(case: dict, answer: dict, model: str | None, approach: str = "single",
+            provider: str | None = None) -> dict:
     if approach != "single":
         return run_one_as_team(case, answer, model, approach)
     try:
-        reply = diagnose(case, model)
+        reply = diagnose(case, model, provider=provider)
     except BadReply as error:
         # The model's fault, so it counts as wrong. If Ollama is down the run stops instead.
         return {**dict.fromkeys([*CHECKS, "model_right_type"], False), "cause": f"NO USABLE ANSWER: {error}", "model": model}

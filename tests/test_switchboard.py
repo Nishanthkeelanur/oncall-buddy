@@ -119,3 +119,41 @@ def test_ollama_being_down_is_a_clear_error(monkeypatch, failure, message):
     provider = OllamaProvider({"url": "http://fake", "timeout_seconds": 1, "context_tokens": 100, "max_reply_tokens": 100})
     with pytest.raises(ModelUnavailable, match=message):
         provider.chat("qwen", [], None)
+
+
+def test_a_paid_model_is_not_sent_to_a_free_provider(fake_model):
+    """The --model bug. The provider came from the role and the model name from the
+    caller, and nothing checked they belonged together, so `eval --model claude-sonnet-5-6`
+    sent a Claude name to Ollama. Ollama answered "no such model", which reads as if the
+    model were missing rather than as if the wrong provider had been asked.
+    """
+    fake_model("never reached")
+    with pytest.raises(SettingsError) as raised:
+        ask("triage", "Hi", model="claude-sonnet-5-6")
+    assert "paid model" in str(raised.value)
+    assert "--provider" in str(raised.value), "the message should say how to fix it"
+
+
+def test_naming_the_provider_sends_the_call_there_instead_of_the_role_s_own(monkeypatch):
+    """--provider overrides the role's provider, which is the whole point: a role set to
+    Ollama has to be able to run on Claude for the evals to compare the two.
+    """
+    asked = {}
+
+    class FakeClaude(Provider):
+        free = True  # free, so this test never needs a price or a key
+
+        def chat(self, model, messages, reply_shape, seed=None):
+            asked["model"] = model
+            return RawAnswer("fine", 10, 5, False)
+
+    monkeypatch.setitem(switchboard.PROVIDERS, "claude", FakeClaude)
+    ask("triage", "Hi", model="some-model", provider="claude")
+    assert asked["model"] == "some-model", "the named provider should have been asked"
+
+
+def test_naming_a_provider_that_is_not_connected_says_which_ones_are():
+    with pytest.raises(SettingsError) as raised:
+        real_ask("triage", "Hi", incident="test", provider="gemini")
+    assert "gemini" in str(raised.value)
+    assert "ollama" in str(raised.value), "it should list what is connected"

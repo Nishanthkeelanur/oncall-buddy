@@ -53,7 +53,7 @@ class Reply:
 
 def ask(
     role: str, prompt: str, reply_shape: dict | None = None, model: str | None = None,
-    *, incident: str, seed: int | None = None,
+    *, incident: str, seed: int | None = None, provider: str | None = None,
 ) -> Reply:
     """Ask the model that plays this role. Raises SwitchboardError if it can't.
 
@@ -67,22 +67,23 @@ def ask(
     without editing models.yaml.
     """
     settings = yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8"))
-    provider, usual_model = find_model(role, settings)
+    chosen, usual_model = find_model(role, settings, provider)
     model = model or usual_model
-    price = find_price(provider, model, settings)
+    check_the_model_fits(chosen, model, settings)
+    price = find_price(chosen, model, settings)
     messages = [{"role": "user", "content": without_secrets(prompt)}]
     started = time.monotonic()
     tokens_in = tokens_out = 0
     total_cost = 0.0
 
     for attempt in range(1, ATTEMPTS + 1):
-        call_id = reserve(incident, role, model, highest_cost(messages, provider, price))
+        call_id = reserve(incident, role, model, highest_cost(messages, chosen, price))
         call = {
             "incident": incident, "role": role, "model": model, "attempt": attempt,
             "messages": messages, "started_ns": time.time_ns(),
         }
         try:
-            raw = provider.chat(model, messages, reply_shape, seed)
+            raw = chosen.chat(model, messages, reply_shape, seed)
         except SwitchboardError as error:
             record(**call, problem=str(error))
             raise
@@ -139,15 +140,39 @@ def highest_cost(messages: list[dict], provider: Provider, price: dict) -> float
     return cost_of(characters, provider.settings["max_reply_tokens"], price)
 
 
-def find_model(role: str, settings: dict) -> tuple[Provider, str]:
-    """Look up a role in models.yaml. Returns its provider and model name."""
+def find_model(role: str, settings: dict, provider: str | None = None) -> tuple[Provider, str]:
+    """Look up a role in models.yaml. Returns its provider and model name.
+
+    provider overrides the one the role names, for when the evals compare a model that
+    the role's usual provider does not serve.
+    """
     roles = settings["roles"]
     if role not in roles:
         raise SettingsError(f"No role called '{role}' in models.yaml. It has: {', '.join(roles)}.")
-    name = roles[role]["provider"]
+    name = provider or roles[role]["provider"]
     if name not in PROVIDERS:
-        raise SettingsError(f"'{role}' uses '{name}', which isn't connected yet.")
+        known = ", ".join(PROVIDERS)
+        raise SettingsError(
+            f"'{name}' isn't connected yet. Connected: {known}."
+            if provider else f"'{role}' uses '{name}', which isn't connected yet."
+        )
     return PROVIDERS[name](settings["providers"][name]), roles[role]["model"]
+
+
+def check_the_model_fits(provider: Provider, model: str, settings: dict) -> None:
+    """Stop a paid model being sent to a free provider.
+
+    Only paid models have a price, so a model with one is never a local model. Sending
+    its name to Ollama used to reach Ollama and fail there with "no such model", which
+    reads like the model is missing rather than like the wrong provider was asked. This
+    is the whole of the --model bug: the provider came from the role and the model name
+    from the caller, and nothing checked that they belonged together.
+    """
+    if provider.free and model in settings.get("prices", {}):
+        raise SettingsError(
+            f"{model} is a paid model, but it was about to be sent to a free one. "
+            f"Name the provider that serves it, such as --provider claude."
+        )
 
 
 def check_reply(raw: RawAnswer, reply_shape: dict | None) -> dict | str:

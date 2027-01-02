@@ -2,7 +2,8 @@
 import argparse
 import sys
 
-from buddy import evals, safety, trace
+from buddy import evals, providers, safety, trace
+from buddy import fix_command as fix_command_module
 from buddy.providers import SwitchboardError
 from buddy.redact import redact
 from buddy.switchboard import ask
@@ -19,6 +20,10 @@ def main() -> int:
     eval_command.add_argument("--case", help="run one case only, such as B01")
     eval_command.add_argument("--model", help="try another model, such as qwen2.5:14b")
     eval_command.add_argument(
+        "--provider", choices=sorted(providers.PROVIDERS),
+        help="who serves --model, when the role's usual provider does not, such as claude",
+    )
+    eval_command.add_argument(
         "--approach", default="single", choices=evals.APPROACHES,
         help='"single" is one prompt that does everything, "team" is triage then the investigator',
     )
@@ -29,13 +34,22 @@ def main() -> int:
     redact_command.add_argument("text")
     mode_command = commands.add_parser("mode", help="show or change how much the buddy may do")
     mode_command.add_argument("mode", nargs="?", choices=safety.MODES, help='"off" is the kill switch')
+    fix_command = commands.add_parser(
+        "fix", help="diagnose one case, ask Claude for a fix, check it, and test it")
+    fix_command.add_argument("case", help="the case to fix, such as B01")
+    fix_command.add_argument("--yes", action="store_true",
+                             help="go ahead and spend on the Claude call")
+    fix_command.add_argument("--no-verify", action="store_true",
+                             help="stop after the guard, without starting containers")
     commands.add_parser("usage", help="show today's AI calls and cost, and if Langfuse is running")
     args = parser.parse_args()
 
     try:
         if args.command == "eval":
-            evals.run(args.repeats, args.case, args.model, args.approach)
+            evals.run(args.repeats, args.case, args.model, args.approach, args.provider)
             return 0
+        if args.command == "fix":
+            return fix_command_module.run(args.case, args.yes, not args.no_verify)
         if args.command == "compare":
             evals.compare()
             return 0
