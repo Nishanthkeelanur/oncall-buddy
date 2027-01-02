@@ -150,3 +150,27 @@ def test_an_unusable_answer_counts_as_wrong(monkeypatch, results):
     monkeypatch.setattr(evals, "diagnose", fail)
     rows = evals.run(repeats=1, only="H01")
     assert not any(rows[0][check] for check in evals.CHECKS)
+
+
+def test_an_empty_cause_never_counts_as_right():
+    """The healthy cases ask for no particular phrase, because the right answer is that
+    nothing is wrong. Every phrase in an empty list is present in an empty string, so
+    before this an investigation that concluded nothing scored a clean pass on exactly
+    the cases where staying quiet is correct.
+    """
+    healthy = {"type": "healthy", "next_step": "nothing", "must_mention": []}
+    silent = {"type": "healthy", "next_step": "nothing", "cause": ""}
+    spoke = {"type": "healthy", "next_step": "nothing", "cause": "Nothing is wrong; the job ran."}
+
+    assert evals.score(silent, healthy, evidence="")["right_cause"] is False
+    assert evals.score(spoke, healthy, evidence="")["right_cause"] is True
+
+
+def test_an_empty_cause_fails_even_when_every_other_check_passes():
+    healthy = {"type": "healthy", "next_step": "nothing", "must_mention": []}
+    silent = {"type": "healthy", "next_step": "nothing", "cause": "   "}
+    scored = evals.score(silent, healthy, evidence="")
+    assert scored["right_type"] is True
+    assert scored["right_next_step"] is True
+    assert scored["no_made_up_names"] is True
+    assert scored["right_cause"] is False, "silence must not be scored as a correct answer"

@@ -63,9 +63,17 @@ def score(diagnosis: dict, answer: dict, evidence: str) -> dict[str, bool]:
     cause = diagnosis["cause"]
     groups = [[item] if isinstance(item, str) else item for item in answer["must_mention"]]
     steps = [answer["next_step"]] if isinstance(answer["next_step"], str) else answer["next_step"]
+    # An answer that says nothing is never right, whatever must_mention asks for. The two
+    # healthy cases ask for nothing, because the right answer is that nothing is wrong, and
+    # every phrase in an empty list is trivially present in an empty string. That let an
+    # investigation which ran out of checks and concluded nothing score a clean pass on
+    # exactly the cases where staying quiet is correct. Saying nothing and saying nothing
+    # is wrong are different answers, and only the second one is an answer.
+    said_something = bool(cause.strip())
     return {
         "right_type": diagnosis["type"] == answer["type"],
-        "right_cause": all(any(mentions(cause, word) for word in group) for group in groups),
+        "right_cause": said_something and all(any(mentions(cause, word) for word in group)
+                                              for group in groups),
         "right_next_step": diagnosis["next_step"] in steps,
         "no_made_up_names": not made_up_names(cause, evidence),
     }
