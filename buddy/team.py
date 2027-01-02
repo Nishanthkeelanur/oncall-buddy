@@ -17,29 +17,50 @@ PROMPT_VERSION = "1"
 NOT_RECORDED = [["not recorded for this case"]]
 
 
-def diagnose_as_team(case: dict, incident: str | None = None) -> dict:
-    """Triage, then investigate. Returns the same keys as diagnose()'s answer."""
+def diagnose_as_team(case: dict, incident: str | None = None, *, given_type: str | None = None,
+                     with_code: bool = False) -> dict:
+    """Triage, then investigate. Returns the same keys as diagnose()'s answer.
+
+    given_type skips triage and hands the investigator a label, which is how much triage
+    is worth is measured: the right label is given, and whatever is still wrong is the
+    investigator's. with_code also gives it the job's code, which no tool can fetch.
+    """
     incident = incident or new_incident(case["job_id"])
-    sorted_out = triage(case, incident=incident)
-    problem_type = sorted_out.answer["type"]
+    if given_type is None:
+        sorted_out = triage(case, incident=incident)
+        problem_type = sorted_out.answer["type"]
+        from_triage = {"type_from": sorted_out.answer["type_from"],
+                       "model_type": sorted_out.answer["model_type"],
+                       "triage_reason": sorted_out.answer["reason"],
+                       "tokens_in": sorted_out.tokens_in, "tokens_out": sorted_out.tokens_out,
+                       "attempts": sorted_out.attempts, "model": sorted_out.model}
+    else:
+        problem_type = given_type
+        from_triage = {"type_from": "given", "model_type": given_type,
+                       "triage_reason": "triage was skipped: the right label was given",
+                       "tokens_in": 0, "tokens_out": 0, "attempts": 1, "model": "none"}
 
     dug = investigate(
         case, problem_type, case_reader(case),
         tables=sorted(case["columns_now"]), jobs=[case["job_id"]], incident=incident,
+        with_code=with_code,
     )
     return {
         "cause": dug["finding"],
         "type": problem_type,
-        "type_from": sorted_out.answer["type_from"],
-        "model_type": sorted_out.answer["model_type"],
+        "type_from": from_triage["type_from"],
+        "model_type": from_triage["model_type"],
         "next_step": dug["next_step"],
-        "triage_reason": sorted_out.answer["reason"],
+        "triage_reason": from_triage["triage_reason"],
         "checks": dug["checks"],
         "steps": dug["steps"],
         "stopped": dug["stopped"],
-        "tokens_in": sorted_out.tokens_in + sum(s.get("tokens_in", 0) for s in dug["steps"]),
-        "attempts": sorted_out.attempts,
-        "model": sorted_out.model,
+        # Every call the team made, triage included, or the cost comparison is wrong.
+        "tokens_in": from_triage["tokens_in"] + sum(s["tokens_in"] for s in dug["steps"]),
+        "tokens_out": from_triage["tokens_out"] + sum(s["tokens_out"] for s in dug["steps"]),
+        "calls": (0 if given_type else 1) + len(dug["steps"]),
+        "attempts": from_triage["attempts"],
+        "model": from_triage["model"] if given_type is None else (dug["steps"][0]["model"] if dug["steps"] else "none"),
     }
 
 

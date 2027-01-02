@@ -24,12 +24,17 @@ from buddy.trace import labels
 
 EVALS = Path(__file__).parent.parent / "evals"
 CHECKS = ["right_type", "right_cause", "right_next_step", "no_made_up_names"]
-# "single" is one prompt that does everything; "team" is triage then the investigator.
-APPROACHES = ("single", "team")
+# What is being compared.
+#   single        one prompt that does everything
+#   team          triage, then the investigator
+#   team_labelled the investigator given the right label, so triage's worth can be seen
+#   team_code     the team, with the investigator also given the job's code, which no tool
+#                 fetches and the single prompt is handed. The like-for-like comparison.
+APPROACHES = ("single", "team", "team_labelled", "team_code")
 COLUMNS = [
     "when", "commit", "prompt_version", "approach", "model", "case", "repeat", *CHECKS,
     "type", "next_step", "cause", "attempts", "tokens_in", "tokens_out", "seconds",
-    "type_from", "model_type", "model_right_type", "case_hash", "cost",
+    "type_from", "model_type", "model_right_type", "case_hash", "cost", "calls",
 ]
 
 
@@ -149,8 +154,8 @@ def case_hash(case: dict, answer: dict) -> str:
 
 
 def run_one(case: dict, answer: dict, model: str | None, approach: str = "single") -> dict:
-    if approach == "team":
-        return run_one_as_team(case, answer, model)
+    if approach != "single":
+        return run_one_as_team(case, answer, model, approach)
     try:
         reply = diagnose(case, model)
     except BadReply as error:
@@ -166,10 +171,11 @@ def run_one(case: dict, answer: dict, model: str | None, approach: str = "single
         "tokens_out": reply.tokens_out,
         "seconds": round(reply.seconds, 1),
         "cost": reply.cost,
+        "calls": reply.attempts,
     }
 
 
-def run_one_as_team(case: dict, answer: dict, model: str | None) -> dict:
+def run_one_as_team(case: dict, answer: dict, model: str | None, approach: str = "team") -> dict:
     """The same case, answered by triage and the investigator instead of one prompt.
 
     Scored by exactly the same checks, so the two approaches can be compared. The
@@ -177,7 +183,12 @@ def run_one_as_team(case: dict, answer: dict, model: str | None) -> dict:
     """
     started = time.monotonic()
     try:
-        said = diagnose_as_team(case)
+        said = diagnose_as_team(
+            case,
+            # The right label comes from the answer file, which no model ever sees.
+            given_type=answer["type"] if approach == "team_labelled" else None,
+            with_code=approach == "team_code",
+        )
     except BadReply as error:
         return {**dict.fromkeys([*CHECKS, "model_right_type"], False),
                 "cause": f"NO USABLE ANSWER: {error}", "model": model}
@@ -188,7 +199,8 @@ def run_one_as_team(case: dict, answer: dict, model: str | None) -> dict:
         "model": said["model"],
         "attempts": said["attempts"],
         "tokens_in": said["tokens_in"],
-        "tokens_out": 0,  # counted per call by the switchboard, not added up here
+        "tokens_out": said["tokens_out"],
+        "calls": said["calls"],
         "seconds": round(time.monotonic() - started, 1),
         "cost": 0.0,  # the team is local, so the ledger is where any paid call shows up
     }

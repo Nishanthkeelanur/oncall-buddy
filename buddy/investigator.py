@@ -54,7 +54,7 @@ Task: {task_id}
 Airflow marked this run as: {state}
 Triage called this: {type}
 
-End of the log:
+{extra_evidence}End of the log:
 {log}
 
 What the tools have found so far:
@@ -85,9 +85,13 @@ REPLY_SHAPE = {
 
 def investigate(
     case: dict, problem_type: str, reader, *, tables: list[str], jobs: list[str],
-    incident: str | None = None, max_tool_calls: int | None = None,
+    incident: str | None = None, max_tool_calls: int | None = None, with_code: bool = False,
 ) -> dict:
     """Look into one problem and return what was found, with the steps taken.
+
+    with_code also gives it the job's code, which none of its tools can fetch. Off by
+    default, because the investigator was built without it; it is on for the variant that
+    tests the design against the single prompt on the same evidence.
 
     Never raises for a refused tool: a refusal is evidence too, and the investigation
     carries on without it. It stops early if the mode or a limit says to, keeping
@@ -102,7 +106,7 @@ def investigate(
 
     for turn in range(max_tool_calls + 1):
         prompt = build_prompt(case, problem_type, skill, found, tables=tables, jobs=jobs,
-                              last_turn=turn == max_tool_calls)
+                              last_turn=turn == max_tool_calls, with_code=with_code)
         try:
             reply = ask("investigator", prompt, REPLY_SHAPE, incident=incident)
         except (NotAllowed, BadReply) as error:
@@ -111,7 +115,8 @@ def investigate(
 
         answer = reply.answer
         steps.append({"turn": turn + 1, "thinking": answer["thinking"], "tool": answer["tool"],
-                      "target": answer["target"], "model": reply.model})
+                      "target": answer["target"], "model": reply.model,
+                      "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out})
 
         if not answer["tool"] or turn == max_tool_calls:
             finding = answer["finding"]
@@ -143,9 +148,11 @@ def investigate(
 
 
 def build_prompt(case: dict, problem_type: str, skill: str | None, found: list[dict],
-                 *, tables: list[str], jobs: list[str], last_turn: bool = False) -> str:
+                 *, tables: list[str], jobs: list[str], last_turn: bool = False,
+                 with_code: bool = False) -> str:
     return PROMPT.format(
         closing=CLOSING if last_turn else "",
+        extra_evidence=f"The job's code now:\n{case['code']}\n\n" if with_code else "",
         tools=describe_tools(),
         next_steps=describe(NEXT_STEPS),
         tables=", ".join(tables) or "none",
